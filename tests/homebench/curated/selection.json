@@ -1,0 +1,318 @@
+{
+ "seed": 2026,
+ "max_types": 12,
+ "max_parts": 4,
+ "pairs": [
+  [
+   "M3",
+   "G2"
+  ],
+  [
+   "M3",
+   "H2"
+  ],
+  [
+   "M3",
+   "X2"
+  ],
+  [
+   "M1",
+   "H2M1"
+  ]
+ ],
+ "pool_size": 510,
+ "pool_by_pair": {
+  "M3->G2": 149,
+  "M3->H2": 147,
+  "M3->X2": 151,
+  "M1->H2M1": 63
+ },
+ "types_total": 24,
+ "cut_types": [
+  "infeas_executed_other",
+  "infeas_silent",
+  "struct_parameter_name",
+  "struct_room_missing",
+  "exec_wrong_value",
+  "struct_json_invalid",
+  "struct_wrong_affordance",
+  "struct_false_clarify_other",
+  "struct_placeholder_echo",
+  "struct_wrong_device_class",
+  "plan_missing_entry",
+  "struct_false_clarify_device"
+ ],
+ "hand_picks": [],
+ "hand_arms": [
+  "M3",
+  "G2",
+  "H2",
+  "X2"
+ ],
+ "picks": [
+  {
+   "episode": "hb2_feasible_seed_111",
+   "error_type": "struct_class_prefix",
+   "control": "M3",
+   "arm": "G2",
+   "direction": "fixed",
+   "n_parts": 2,
+   "case": "feasible",
+   "rank": 1,
+   "type_count": 159,
+   "n_candidates": 59
+  },
+  {
+   "episode": "hb1_feasible_seed_4333",
+   "error_type": "struct_slot_confusion",
+   "control": "M3",
+   "arm": "H2",
+   "direction": "fixed",
+   "n_parts": 1,
+   "case": "feasible",
+   "rank": 2,
+   "type_count": 68,
+   "n_candidates": 25
+  },
+  {
+   "episode": "hb1_feasible_seed_4370",
+   "error_type": "struct_wrong_room",
+   "control": "M3",
+   "arm": "X2",
+   "direction": "fixed",
+   "n_parts": 1,
+   "case": "feasible",
+   "rank": 3,
+   "type_count": 41,
+   "n_candidates": 16
+  },
+  {
+   "episode": "hb1_feasible_seed_5095",
+   "error_type": "struct_wrong_value",
+   "control": "M1",
+   "arm": "H2M1",
+   "direction": "fixed",
+   "n_parts": 1,
+   "case": "feasible",
+   "rank": 4,
+   "type_count": 40,
+   "n_candidates": 10
+  },
+  {
+   "episode": "hb1_infeasible_seed_6657",
+   "error_type": "infeas_substituted",
+   "control": "M3",
+   "arm": "G2",
+   "direction": "broken",
+   "n_parts": 1,
+   "case": "infeasible",
+   "rank": 5,
+   "type_count": 39,
+   "n_candidates": 8
+  },
+  {
+   "episode": "hb1_infeasible_seed_857",
+   "error_type": "plan_unrouted",
+   "control": "M3",
+   "arm": "H2",
+   "direction": "fixed",
+   "n_parts": 1,
+   "case": "infeasible",
+   "rank": 6,
+   "type_count": 23,
+   "n_candidates": 7
+  },
+  {
+   "episode": "hb1_infeasible_seed_1424",
+   "error_type": "plan_explicit_failed",
+   "control": "M3",
+   "arm": "X2",
+   "direction": "broken",
+   "n_parts": 1,
+   "case": "infeasible",
+   "rank": 7,
+   "type_count": 21,
+   "n_candidates": 11
+  },
+  {
+   "episode": "hb1_feasible_seed_3264",
+   "error_type": "struct_false_clarify_attribute",
+   "control": "M1",
+   "arm": "H2M1",
+   "direction": "broken",
+   "n_parts": 1,
+   "case": "feasible",
+   "rank": 8,
+   "type_count": 17,
+   "n_candidates": 10
+  },
+  {
+   "episode": "hb4_mixed_seed_383",
+   "error_type": "infeas_accepted_on_target",
+   "control": "M3",
+   "arm": "G2",
+   "direction": "broken",
+   "n_parts": 4,
+   "case": "mixed",
+   "rank": 9,
+   "type_count": 16,
+   "n_candidates": 5
+  },
+  {
+   "episode": "hb1_infeasible_seed_5212",
+   "error_type": "seg_part_lost",
+   "control": "M3",
+   "arm": "H2",
+   "direction": "broken",
+   "n_parts": 1,
+   "case": "infeasible",
+   "rank": 10,
+   "type_count": 16,
+   "n_candidates": 12
+  },
+  {
+   "episode": "hb1_feasible_seed_5698",
+   "error_type": "struct_invalid_device_name",
+   "control": "M3",
+   "arm": "X2",
+   "direction": "fixed",
+   "n_parts": 1,
+   "case": "feasible",
+   "rank": 11,
+   "type_count": 11,
+   "n_candidates": 3
+  },
+  {
+   "episode": "hb1_feasible_seed_2560",
+   "error_type": "struct_value_missing",
+   "control": "M3",
+   "arm": "G2",
+   "direction": "fixed",
+   "n_parts": 1,
+   "case": "feasible",
+   "rank": 12,
+   "type_count": 11,
+   "n_candidates": 3
+  }
+ ],
+ "extras": [
+  {
+   "episode": "hb1_infeasible_seed_3034",
+   "error_type": "infeas_executed_other",
+   "control": "M3",
+   "arm": "G2",
+   "direction": "broken",
+   "n_parts": 1,
+   "case": "infeasible",
+   "reason": "error type `infeas_executed_other` did not fit under the cap"
+  },
+  {
+   "episode": "hb1_infeasible_seed_4227",
+   "error_type": "infeas_silent",
+   "control": "M3",
+   "arm": "G2",
+   "direction": "broken",
+   "n_parts": 1,
+   "case": "infeasible",
+   "reason": "error type `infeas_silent` did not fit under the cap"
+  },
+  {
+   "episode": "hb3_mixed_seed_289",
+   "error_type": "struct_parameter_name",
+   "control": "M1",
+   "arm": "H2M1",
+   "direction": "fixed",
+   "n_parts": 3,
+   "case": "mixed",
+   "reason": "error type `struct_parameter_name` did not fit under the cap"
+  },
+  {
+   "episode": "hb1_infeasible_seed_2456",
+   "error_type": "infeas_substituted",
+   "control": "M3",
+   "arm": "X2",
+   "direction": "broken",
+   "n_parts": 1,
+   "case": "infeasible",
+   "reason": "X2 breaks a case M3 passes (35 such cases of this type)"
+  },
+  {
+   "episode": "hb1_infeasible_seed_5259",
+   "error_type": "plan_explicit_failed",
+   "control": "M3",
+   "arm": "X2",
+   "direction": "broken",
+   "n_parts": 1,
+   "case": "infeasible",
+   "reason": "X2 breaks a case M3 passes (18 such cases of this type)"
+  },
+  {
+   "episode": "hb1_infeasible_seed_1858",
+   "error_type": "infeas_accepted_on_target",
+   "control": "M3",
+   "arm": "G2",
+   "direction": "broken",
+   "n_parts": 1,
+   "case": "infeasible",
+   "reason": "G2 breaks a case M3 passes (16 such cases of this type)"
+  },
+  {
+   "episode": "hb1_infeasible_seed_3386",
+   "error_type": "infeas_substituted",
+   "control": "M3",
+   "arm": "X2",
+   "direction": "fixed",
+   "n_parts": 1,
+   "case": "infeasible",
+   "reason": "G2, H2 and X2 do not agree on this episode"
+  },
+  {
+   "episode": "hb1_infeasible_seed_6482",
+   "error_type": "plan_explicit_failed",
+   "control": "M3",
+   "arm": "G2",
+   "direction": "broken",
+   "n_parts": 1,
+   "case": "infeasible",
+   "reason": "G2, H2 and X2 do not agree on this episode"
+  }
+ ],
+ "lists": {
+  "M3": [
+   "hb2_feasible_seed_111",
+   "hb1_feasible_seed_4333",
+   "hb1_feasible_seed_4370",
+   "hb1_infeasible_seed_6657",
+   "hb1_infeasible_seed_857",
+   "hb1_infeasible_seed_1424",
+   "hb4_mixed_seed_383",
+   "hb1_infeasible_seed_5212",
+   "hb1_feasible_seed_5698",
+   "hb1_feasible_seed_2560"
+  ],
+  "G2": [
+   "hb2_feasible_seed_111",
+   "hb1_infeasible_seed_6657",
+   "hb4_mixed_seed_383",
+   "hb1_feasible_seed_2560"
+  ],
+  "H2": [
+   "hb1_feasible_seed_4333",
+   "hb1_infeasible_seed_857",
+   "hb1_infeasible_seed_5212"
+  ],
+  "X2": [
+   "hb1_feasible_seed_4370",
+   "hb1_infeasible_seed_1424",
+   "hb1_feasible_seed_5698"
+  ],
+  "M1": [
+   "hb1_feasible_seed_5095",
+   "hb1_feasible_seed_3264"
+  ],
+  "H2M1": [
+   "hb1_feasible_seed_5095",
+   "hb1_feasible_seed_3264"
+  ]
+ }
+}
