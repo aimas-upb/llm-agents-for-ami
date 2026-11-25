@@ -37,6 +37,11 @@
 #             repeated attempts of the same episodes = different ATTEMPT values
 #   EPISODES, SEEDS, LIMIT, WORKERS   harness overrides (see harness.py)
 #   NO_JUDGE=1                         score infeasible episodes without the LLM judge
+#   CAPTURE=1                          keep every LLM call (prompts, replies, thinking) in
+#                                      <records>/_trace/ (episode_trace.py); the config's
+#                                      `run.capture: true` does the same. Off by default.
+#   OUT_PREFIX=rerun.                  records go to $OUT_ROOT/<attempt>/<prefix><name>/, so a
+#                                      re-run never writes into an original run's folder
 #   OUT_ROOT  default $HOME/experiments/semantic/harness
 #   OLLAMA_CTX  context length for every local model (default 32768)
 #
@@ -222,9 +227,12 @@ ARGS=(--config "$VARIANT_RUN" --out "$OUT_DIR")
 [ -n "${LIMIT:-}" ]    && ARGS+=(--limit "$LIMIT")
 [ -n "${WORKERS:-}" ]  && ARGS+=(--workers "$WORKERS")
 [ -n "${NO_JUDGE:-}" ] && ARGS+=(--no-judge)
+[ -n "${CAPTURE:-}" ]  && ARGS+=(--capture)
+[ -n "${OUT_PREFIX:-}" ] && ARGS+=(--out-prefix "$OUT_PREFIX")
 # The GPU behind every latency number of this run, beside the records.
 NAME=$(grep -E '^name:' "$VARIANT_RUN" | head -1 | sed -E 's/^name: *"?([^"#]+)"?.*/\1/' | xargs || true)
 [ -n "$NAME" ] || NAME=$(basename "$VARIANT_RUN" .yaml)   # HomeBench configs have no `name:` key
+NAME="${OUT_PREFIX:-}$NAME"                               # the folder run.py names (prefix first)
 mkdir -p "$OUT_DIR/$NAME"
 printf 'job %s  node %s  partition %s  gpu %s\n' "$SLURM_JOB_ID" "$(hostname -s)" "${SLURM_JOB_PARTITION:-?}" \
   "$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)" >> "$OUT_DIR/$NAME/gpu.txt"

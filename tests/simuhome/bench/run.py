@@ -33,12 +33,22 @@ planning, profiling, guarding, execution), summed over its episodes
 
 Costs: about 3-6 LLM calls per episode for the steps (segmentation, structuring
 per intent, planning when an LLM is needed, the reply), none with local models.
+
+Two opt-in options, both off by default (a run without them writes what it always did):
+
+    --capture          keep every LLM call of every episode -- prompts, replies, thinking,
+                       parameters -- in `<run folder>/_trace/<episode>.trace.json`
+                       (`episode_trace.py`), beside the record, which is not changed
+    --out-prefix P     put P before the variant's name: records go to `<out>/P<name>/`,
+                       so a re-run (`--out-prefix rerun.`) never writes into the run it
+                       re-does; its traces are labelled as a re-run
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import fnmatch
 import json
 import logging
@@ -60,6 +70,7 @@ from dotenv import load_dotenv  # noqa: E402
 if (PROJECT_ROOT / ".env").exists():
     load_dotenv(PROJECT_ROOT / ".env")
 
+from . import episode_trace  # noqa: E402
 from .suites import (  # noqa: E402
     DEFAULT_ENVIRONMENT, DEFAULT_SUITE, ENVIRONMENT_MODES, SUITE_NAMES, Suite, get_suite,
 )
@@ -264,6 +275,28 @@ def _infra_record(path: Path, suite: Suite) -> bool:
     return False
 
 
+def _write_trace(out: Path, name: str, episode: Dict[str, Any], record: Dict[str, Any],
+                 calls: List[Dict[str, Any]], variant: str, suite: str,
+                 code: Optional[Dict[str, Any]], rerun: Optional[Dict[str, Any]]) -> None:
+    """Write the capture of one episode beside its record (`episode_trace.py`) and say
+    what it holds. The record is already on disk; a trace that cannot be written (a full
+    disk) is reported and costs only itself, never the run."""
+    # 1. Build and write; a failure here must not stop the episodes that follow.
+    try:
+        trace = episode_trace.build_trace(name, episode, record, calls, variant=variant,
+                                          suite=suite, code=code, rerun=rerun)
+        path, size = episode_trace.write_trace(out, name, trace)
+    except (OSError, TypeError, ValueError) as exc:
+        print(f"{name}: trace not written ({type(exc).__name__}: {exc})", flush=True)
+        return
+    # 2. One line, so a job's log shows the capture is on and whether it was whole.
+    status = trace["capture"]
+    print(f"{name}: trace {len(calls)} call(s), {size / 1024:.0f} KB"
+          + ("" if status["complete"] else
+             f"  INCOMPLETE (meter counted {status['meter_calls']}, "
+             f"{status['cached_calls']} cached)") + f" -> {path.name}", flush=True)
+
+
 def run_worker(worker_id: int, names: List[str], settings: Dict[str, Any]) -> List[str]:
     """Run ``names`` on one simulator (SimuHome's, or HomeBench's engine); the
     record paths written."""
@@ -277,7 +310,8 @@ def run_worker(worker_id: int, names: List[str], settings: Dict[str, Any]) -> Li
     logger = _logger(settings["debug"])
     config = ConfigLoader.load_with_env_vars(str(AGENTS_YAML))
     apply_guidelines(config, suite.guidelines_path(settings.get("guidelines")))
-    variant = load_variant(settings["variant"])
+    prefix = settings.get("out_prefix") or ""
+    variant = load_variant(settings["variant"], prefix=prefix)
     apply_prompt_variants(config, variant)
     out = Path(settings["out"]) / variant.name
     out.mkdir(parents=True, exist_ok=True)
@@ -302,6 +336,13 @@ def run_worker(worker_id: int, names: List[str], settings: Dict[str, Any]) -> Li
                       dry_step_seconds=float(settings.get("dry_step_seconds", 1.0)),
                       real_read_seconds=float(settings.get("real_read_seconds", 10.0)),
                       environment=settings.get("environment") if suite.environment else None)
+
+    # 1b. Capture (opt-in): the code state is read once, for all of this worker's episodes.
+    capture = bool(settings.get("capture"))
+    if capture:
+        from .prompt_capture import PromptRecorder
+    code = episode_trace.git_state() if capture else None
+    rerun = episode_trace.rerun_label(prefix, variant.name)
 
     # 2. The simulator: one the run starts (a worker), or one already running.
     written = []
@@ -380,8 +421,13 @@ def run_worker(worker_id: int, names: List[str], settings: Dict[str, Any]) -> Li
                         break
                     continue
                 started = time.perf_counter()
-                record = asyncio.run(run_episode(name, episode, variant, config, target,
-                                                 options, logger, suite))
+                # The recorder goes on outside `run_episode`, so the meter it installs
+                # sits above it (`prompt_capture` docstring); one per attempt, so a
+                # retried episode's trace holds only the attempt that was kept.
+                recorder = PromptRecorder() if capture else None
+                with recorder.installed() if capture else contextlib.nullcontext():
+                    record = asyncio.run(run_episode(name, episode, variant, config,
+                                                     target, options, logger, suite))
                 record["wall_seconds"] = time.perf_counter() - started
                 if (worker is not None and not attempt and record["outcome"] == "error"
                         and record.get("error_step") == "load"
@@ -402,6 +448,9 @@ def run_worker(worker_id: int, names: List[str], settings: Dict[str, Any]) -> Li
                 continue
             path.write_text(json.dumps(record, default=str), encoding="utf-8")
             written.append(str(path))
+            if capture:
+                _write_trace(out, name, episode, record, recorder.calls, variant.name,
+                             suite.name, code, rerun)
             print(f"[w{worker_id} {count}/{len(names)}] {name}: {record['outcome']}"
                   + (f" ({record['error_step']}: {record['error']})" if record["error"]
                      else "") + f"  {record['wall_seconds']:.1f}s", flush=True)
@@ -465,9 +514,18 @@ def main(execution: str = "ticks", out: Optional[Path] = None) -> int:
                                         "this directory (sweeps share one)")
     parser.add_argument("--no-evaluate", action="store_true",
                         help="with --episode: do not score it")
+    parser.add_argument("--capture", action="store_true",
+                        help="keep every LLM call of every episode (prompts, replies, "
+                             "thinking, parameters) in <run folder>/_trace/ (default: off)")
+    parser.add_argument("--out-prefix", default="",
+                        help="put this before the variant's name, so the records go to "
+                             "<out>/<prefix><name>/ (a re-run: 'rerun.'); its traces are "
+                             "labelled as a re-run")
     args = parser.parse_args()
     if bool(args.sim) != bool(args.shtd):
         parser.error("--sim and --shtd go together")
+    if any(sep in args.out_prefix for sep in "/\\"):
+        parser.error("--out-prefix is part of a folder name: no path separators")
 
     # 1. The suite, and what it offers: scheduled execution, the guidelines choices.
     suite = get_suite(args.suite)
@@ -504,9 +562,15 @@ def main(execution: str = "ticks", out: Optional[Path] = None) -> int:
     # The mode is recorded (run.json) only for a suite that has it.
     if suite.environment:
         settings["environment"] = args.environment or DEFAULT_ENVIRONMENT
+    # Capture and the output prefix are recorded only when used: a run without them has
+    # the settings (and run.json) it always had.
+    if args.capture:
+        settings["capture"] = True
+    if args.out_prefix:
+        settings["out_prefix"] = args.out_prefix
 
     from .models import load_variant
-    variant = load_variant(args.variant)
+    variant = load_variant(args.variant, prefix=args.out_prefix)
     out = Path(args.out) / variant.name
     out.mkdir(parents=True, exist_ok=True)
     workers = 1 if (args.episode or args.sim) else max(1, args.workers)

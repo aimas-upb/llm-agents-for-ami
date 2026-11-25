@@ -321,8 +321,11 @@ def variant_from_dict(raw: Dict[str, Any], name: Optional[str] = None) -> Varian
                    prompts=prompts)
 
 
-def load_variant(path: Optional[str], *, api: Optional[str] = None) -> Variant:
-    """Load a variant; an explicit API override replaces every phase's transport."""
+def load_variant(path: Optional[str], *, api: Optional[str] = None,
+                 prefix: str = "") -> Variant:
+    """Load a variant; an explicit API override replaces every phase's transport, and a
+    ``prefix`` (``--out-prefix``, e.g. ``rerun.``) is put before its name, so the run's
+    records go to ``<out>/<prefix><name>/`` and never into the original run's folder."""
     # 1. Keep legacy files and unnamed variants on their existing model defaults.
     raw = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}) if path else {}
     variant = variant_from_dict(raw, raw.get("name") or (Path(path).stem if path else "default"))
@@ -330,6 +333,9 @@ def load_variant(path: Optional[str], *, api: Optional[str] = None) -> Variant:
     if api is not None:
         variant = replace(variant, specs={step: replace(spec, api=api)
                                           for step, spec in variant.specs.items()})
+    # 3. The output prefix: the name is the folder's, everywhere (record, run.json, stats).
+    if prefix:
+        variant = replace(variant, name=prefix + variant.name)
     return variant
 
 

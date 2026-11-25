@@ -23,6 +23,10 @@ or a local OpenAI-compatible server through `provider:`), plus how to run it:
       guidelines: homebench            # homebench only: homebench | default (below)
       environment: on                  # homebench only: on | off (room environments, effects)
       workers: 4
+      capture: false                   # true: keep every LLM call (prompts, replies, thinking)
+                                       # in <records>/_trace/ (episode_trace.py); off by default
+      out_prefix: ""                   # e.g. "rerun.": records go to <out>/rerun.<name>/, so a
+                                       # re-run never writes into the run it re-does
     evaluate: {judge: true}            # false: infeasible scored without the LLM judge
                                        # (SimuHome only: HomeBench has no judge)
 
@@ -70,7 +74,7 @@ from .suites import DEFAULT_SUITE, ENVIRONMENT_MODES, SUITE_NAMES, Suite, get_su
 RUN_OPTIONS = ("episodes", "seeds", "limit", "workers", "context", "memory", "step_seconds",
                "dry_step_seconds", "real_read_seconds", "exec_timeout", "lockstep_timeout",
                "guidelines",
-               "environment")
+               "environment", "out_prefix")
 
 
 # --------------------------------------------------------------------------
@@ -80,11 +84,16 @@ RUN_OPTIONS = ("episodes", "seeds", "limit", "workers", "context", "memory", "st
 def run_options(config: Dict[str, Any], args: argparse.Namespace,
                 suite: Optional[Suite] = None) -> Dict[str, Any]:
     """The run options: the config's `run:` section, under the command line's
-    own flags (a flag given wins); every episode of the suite when none is named."""
+    own flags (a flag given wins); every episode of the suite when none is named.
+    `capture` (a switch) is on when the config or `--capture` says so; `out_prefix` is
+    the flag's, else the config's."""
     options = dict(config.get("run") or {})
-    for key in ("episodes", "seeds", "limit", "workers"):
-        if getattr(args, key) is not None:
+    for key in ("episodes", "seeds", "limit", "workers", "out_prefix"):
+        if getattr(args, key, None) is not None:
             options[key] = getattr(args, key)
+    # `--capture` only switches it on; the config's `run.capture: true` does too.
+    if getattr(args, "capture", False):
+        options["capture"] = True
     options.setdefault("episodes", (suite or get_suite(DEFAULT_SUITE)).default_episodes)
     return options
 
@@ -120,6 +129,10 @@ def commands(config_path: Path, records: Path, out: Path, options: Dict[str, Any
     for key in RUN_OPTIONS:
         if options.get(key) is not None:
             run += [f"--{key.replace('_', '-')}", str(options[key])]
+    # Capture is a switch, not a value: passed only when on, so a config without it
+    # builds the command it always did.
+    if options.get("capture"):
+        run.append("--capture")
 
     # 2. The scoring, of the records not scored since they were written.
     evaluate = [sys.executable, "-m", "tests.simuhome.bench.evaluate",
@@ -172,6 +185,14 @@ def main() -> int:
     parser.add_argument("--workers", type=int, help="override run.workers")
     parser.add_argument("--no-judge", action="store_true",
                         help="score infeasible episodes without the LLM judge")
+    parser.add_argument("--capture", action="store_true",
+                        help="keep every LLM call of every episode (prompts, replies, "
+                             "thinking) in <records>/_trace/; same as run.capture: true "
+                             "(default: off)")
+    parser.add_argument("--out-prefix",
+                        help="put this before the config's name: records go to "
+                             "<out>/<prefix><name>/ (a re-run: 'rerun.'); overrides "
+                             "run.out_prefix")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true",
                       help="print the commands and the estimate, run nothing")
@@ -186,7 +207,15 @@ def main() -> int:
     #    records go -- the directory run.py names after the variant.
     config_path = Path(args.config).resolve()
     config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-    variant = load_variant(str(config_path))
+    # The output prefix (a re-run's `rerun.`) is part of the folder name, so it is known
+    # before the records' folder is: the flag, else the config's `run.out_prefix`.
+    prefix = str(args.out_prefix if args.out_prefix is not None
+                 else (config.get("run") or {}).get("out_prefix") or "")
+    if any(sep in prefix for sep in "/\\"):
+        print(f"config {config_path.name}: out_prefix is part of a folder name: "
+              "no path separators")
+        return 2
+    variant = load_variant(str(config_path), prefix=prefix)
     try:
         suite = get_suite(args.suite or config.get("suite"))
         options = run_options(config, args, suite)
