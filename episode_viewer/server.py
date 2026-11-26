@@ -1,0 +1,197 @@
+"""
+episode_viewer/server.py
+========================
+Read-only local backend of the Episode Replay Viewer.
+
+It serves the experiment index, the episode lists, and the per-episode step views built from
+the harness's result folders (``run.json``, ``<episode>.json``, ``<episode>.eval.json``,
+``stats/``, ``_trace/<episode>.trace.json``). Every route is a GET; nothing here writes a file,
+re-runs an episode or launches an experiment. The endpoints and the step-view schema are in
+``episode_viewer/backend_api.md``.
+
+Usage (from the repo root):
+    conda run -n ami-agents python -m episode_viewer.server
+    open http://127.0.0.1:8770/docs
+
+Like ``demo_viewer/server.py`` this is a FastAPI app run by uvicorn, but it needs neither SPADE
+nor Home Assistant, and it binds to localhost only. No existing project file is modified.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Query
+
+from .config import SUITES, ViewerConfig
+from .index import (EVAL_SUFFIX, RUN_FILE, TRACE_DIR, TRACE_SUFFIX, experiment_detail,
+                    list_episodes, list_experiments, resolve_run_dir,
+                    summarize_run)
+from .jsonio import as_dict, read_json
+from .loader import EpisodeBundle, load_bundle, resolve_message
+from .state import diff_states, snapshot_ticks, state_at, state_tree
+from .stepviews import build_episode_view
+
+log = logging.getLogger("episode_viewer")
+
+DEFAULT_PORT = 8770
+RAW_PARTS = ("record", "evaluation", "trace", "run")
+
+
+def _bundle_or_404(config: ViewerConfig, suite: str, run: str, episode: str) -> EpisodeBundle:
+    """The loaded episode, or a 404 naming what was not found."""
+    if suite not in SUITES:
+        raise HTTPException(404, f"unknown suite {suite!r}; expected one of {list(SUITES)}")
+    if resolve_run_dir(config, suite, run) is None:
+        raise HTTPException(404, f"run {run!r} not found in suite {suite!r}")
+    bundle = load_bundle(config, suite, run, episode)
+    if bundle is None:
+        raise HTTPException(404, f"episode {episode!r} not found in run {run!r}")
+    return bundle
+
+
+def _raw_path(bundle: EpisodeBundle, part: str) -> Path:
+    """The file behind a ``/raw`` part of an episode."""
+    return {
+        "record": bundle.run_dir / f"{bundle.episode}.json",
+        "evaluation": bundle.run_dir / f"{bundle.episode}{EVAL_SUFFIX}",
+        "trace": bundle.run_dir / TRACE_DIR / f"{bundle.episode}{TRACE_SUFFIX}",
+        "run": bundle.run_dir / RUN_FILE,
+    }[part]
+
+
+def create_app(config: Optional[ViewerConfig] = None) -> FastAPI:
+    """Build the app over ``config`` (the environment's defaults when None).
+
+    A factory so tests can point the viewer at a temporary results folder. The routes are
+    defined inside it, closing over ``config``; all of them are GET.
+    """
+    config = config or ViewerConfig.from_env()
+    app = FastAPI(title="Episode Replay Viewer (read-only)", version="1")
+
+    # -- health and index ----------------------------------------------------------
+
+    @app.get("/api/health")
+    def health() -> Dict[str, Any]:
+        """The viewer is up; shows which folders it reads (and whether they exist)."""
+        return {
+            "status": "ok", "read_only": True, "suites": list(SUITES),
+            "run_roots": {s: [{"path": str(r), "exists": r.is_dir()} for r in config.roots(s)]
+                          for s in SUITES},
+            "benchmarks": {s: {"path": str(config.benchmark(s)),
+                               "exists": bool(config.benchmark(s) and config.benchmark(s).is_dir())}
+                           for s in SUITES},
+        }
+
+    @app.get("/api/experiments")
+    def experiments(suite: Optional[str] = None,
+                    include_duplicates: bool = True) -> Dict[str, Any]:
+        """The experiment index: one row per run folder, both suites unless ``suite`` is set."""
+        if suite is not None and suite not in SUITES:
+            raise HTTPException(404, f"unknown suite {suite!r}; expected one of {list(SUITES)}")
+        return {"items": list_experiments(config, suite, include_duplicates)}
+
+    @app.get("/api/experiments/{suite}/{run}")
+    def experiment(suite: str, run: str) -> Dict[str, Any]:
+        """One run: its index row, its ``run.json`` and the rows of ``stats/summary.json``."""
+        detail = experiment_detail(config, suite, run)
+        if detail is None:
+            raise HTTPException(404, f"run {run!r} not found in suite {suite!r}")
+        return detail
+
+    # -- the episode list ----------------------------------------------------------
+
+    @app.get("/api/experiments/{suite}/{run}/episodes")
+    def episodes(suite: str, run: str, outcome: Optional[str] = None,
+                 error_type: Optional[str] = Query(None, description="'none' = no error type"),
+                 query_type: Optional[str] = None, case: Optional[str] = None,
+                 min_score: Optional[float] = None, max_score: Optional[float] = None,
+                 has_trace: Optional[bool] = None, limit: int = Query(200, ge=1, le=1000),
+                 offset: int = Query(0, ge=0)) -> Dict[str, Any]:
+        """The episodes of a run with outcome, score and error type, filtered and paged."""
+        run_dir = resolve_run_dir(config, suite, run)
+        if run_dir is None:
+            raise HTTPException(404, f"run {run!r} not found in suite {suite!r}")
+        filters = {"outcome": outcome, "error_type": error_type, "query_type": query_type,
+                   "case": case, "min_score": min_score, "max_score": max_score,
+                   "has_trace": has_trace}
+        return list_episodes(run_dir, filters, limit, offset)
+
+    # -- one episode ---------------------------------------------------------------
+
+    @app.get("/api/experiments/{suite}/{run}/episodes/{episode}")
+    def episode_view(suite: str, run: str, episode: str) -> Dict[str, Any]:
+        """The step views of one episode (or the raw fallback), with the trace's calls."""
+        bundle = _bundle_or_404(config, suite, run, episode)
+        run_row = summarize_run(config, suite, bundle.run_dir)
+        return build_episode_view(bundle, run_row)
+
+    @app.get("/api/experiments/{suite}/{run}/episodes/{episode}/state")
+    def episode_state(suite: str, run: str, episode: str,
+                      at: Optional[int] = Query(None, description="snapshot tick; default final")
+                      ) -> Dict[str, Any]:
+        """Initial and final (or snapshot) home as room -> device trees, and their diff."""
+        bundle = _bundle_or_404(config, suite, run, episode)
+        record = as_dict(bundle.record)
+        # 1. The state to compare against: the final one, or the snapshot at ``at``.
+        final = state_at(record, at)
+        if at is not None and final is None:
+            raise HTTPException(404, f"episode has no snapshot at tick {at}")
+        # 2. The trees and the diff; either side can be missing (errored episode, no benchmark).
+        notes = []
+        if bundle.initial_state is None:
+            notes.append("initial state unavailable")
+        if final is None:
+            notes.append("no final state (the episode errored before it was recorded)")
+        return {
+            "suite": suite, "run": run, "episode": episode,
+            "initial_source": bundle.initial_state_source,
+            "at": "final" if at is None else at, "snapshot_ticks": snapshot_ticks(record),
+            "initial": state_tree(bundle.initial_state), "final": state_tree(final),
+            "diff": diff_states(bundle.initial_state, final, record.get("execution"), suite),
+            "notes": notes + list(bundle.load_errors),
+        }
+
+    @app.get("/api/experiments/{suite}/{run}/episodes/{episode}/raw")
+    def episode_raw(suite: str, run: str, episode: str,
+                    part: str = Query("record", description=f"one of {RAW_PARTS}")
+                    ) -> Dict[str, Any]:
+        """A file of the episode as stored (the fallback view): record, evaluation, trace
+        or the run's ``run.json``. A file that does not parse comes back with its error."""
+        if part not in RAW_PARTS:
+            raise HTTPException(422, f"part must be one of {list(RAW_PARTS)}")
+        bundle = _bundle_or_404(config, suite, run, episode)
+        path = _raw_path(bundle, part)
+        if not path.is_file():
+            raise HTTPException(404, f"no {part} file for episode {episode!r}")
+        data, error = read_json(path)
+        return {"part": part, "file": path.name, "data": data, "error": error}
+
+    @app.get("/api/experiments/{suite}/{run}/episodes/{episode}/messages/{index}")
+    def episode_message(suite: str, run: str, episode: str, index: int) -> Dict[str, Any]:
+        """One pooled prompt message in full (a delta resolved against its base)."""
+        bundle = _bundle_or_404(config, suite, run, episode)
+        message = resolve_message(bundle.trace, index)
+        if message is None:
+            raise HTTPException(404, f"no message {index} in this episode's trace")
+        return {"index": index, **message}
+
+    return app
+
+
+def main() -> None:
+    """Run the viewer on localhost (``--port`` to change it)."""
+    parser = argparse.ArgumentParser(description="Read-only Episode Replay Viewer backend")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO)
+    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

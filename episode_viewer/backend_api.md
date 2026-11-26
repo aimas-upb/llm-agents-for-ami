@@ -1,0 +1,339 @@
+# Episode Replay Viewer: backend API and step-view schema
+
+Read-only local FastAPI backend in `episode_viewer/` (next to `demo_viewer/`, which is not
+touched). It reads the harness's result folders and serves an experiment index, episode lists,
+and per-episode **step views** for a frontend. It never re-runs an episode, never launches an
+experiment, and writes nothing: every route is a GET (a POST/PUT/DELETE/PATCH gets 405), and a
+test snapshots the results tree before and after calling every endpoint.
+
+Idea artifact: 35382098-42d2-4923-beff-c8ef9f65fc10 (dossier jq74c55f). Inputs it follows:
+`record_shapes_and_initial_state.md` (8 shape families, hazards, initial-state rebuild) and
+`trace_contract.md` (`episode-trace/1`).
+
+## 1. Run it
+
+From the repo root (the repo's `ami-agents` conda env):
+
+```bash
+conda run -n ami-agents python -m episode_viewer.server            # http://127.0.0.1:8770
+conda run -n ami-agents python -m episode_viewer.server --port 8771
+```
+
+Interactive docs at `/docs`. It binds to localhost only. Defaults read
+`tests/homebench/results/harness/` and `tests/simuhome/bench/results/` (run roots), and
+`tests/homebench/ecai400/` and `../SimuHome/data/benchmark` (benchmarks, for the initial home).
+Override with environment variables (comma-separated for roots):
+
+| variable | meaning |
+|---|---|
+| `EPISODE_VIEWER_HOMEBENCH_RESULTS` | HomeBench run roots (folders whose children are runs) |
+| `EPISODE_VIEWER_SIMUHOME_RESULTS` | SimuHome run roots |
+| `EPISODE_VIEWER_HOMEBENCH_BENCHMARK` | `episodes/` + `homes/` folder |
+| `EPISODE_VIEWER_SIMUHOME_BENCHMARK` | folder of one JSON per episode |
+
+`GET /api/health` shows the folders in use and whether they exist. Capture folders outside the
+default roots (for example `tests/homebench/results/capture_validation/`) are shown by adding
+them to `EPISODE_VIEWER_HOMEBENCH_RESULTS`.
+
+Identifiers in URLs: `{suite}` is `homebench` or `simuhome`; `{run}` is the run folder name
+(`fep.trie-v2-m1`, `rerun.homebench.ecai.M3`); `{episode}` is the file stem
+(`hb1_feasible_seed_1085`). Names are validated (`[A-Za-z0-9][A-Za-z0-9._-]*`, no `..`), so a
+name cannot leave its root: anything else is a 404.
+
+## 2. Endpoints
+
+| method and path | returns |
+|---|---|
+| `GET /api/health` | `{status, read_only, suites, run_roots[], benchmarks{}}` |
+| `GET /api/experiments?suite=&include_duplicates=` | `{items: [RunRow]}` |
+| `GET /api/experiments/{suite}/{run}` | RunRow + `run_json` (without `episodes`) + `summary_rows` |
+| `GET /api/experiments/{suite}/{run}/episodes?...` | `{total, offset, limit, facets, items: [EpisodeRow]}` |
+| `GET /api/experiments/{suite}/{run}/episodes/{episode}` | **EpisodeView** (section 4) |
+| `GET .../episodes/{episode}/state?at=` | **StateView** (section 5) |
+| `GET .../episodes/{episode}/raw?part=` | `{part, file, data, error}` (the raw-JSON fallback) |
+| `GET .../episodes/{episode}/messages/{index}` | one pooled prompt message in full |
+
+Errors: 404 (unknown suite, run, episode, message, snapshot tick, or a missing file for `raw`),
+422 (bad query parameter), 405 (any method but GET).
+
+### 2.1 RunRow (experiment index)
+
+Built from `run.json`, `stats/summary.json` and a count of the files actually on disk.
+
+```json
+{
+  "suite": "homebench", "run": "fep.trie-v2-m1",
+  "variant_name": "homebench.ecai.M1.pv-trie-v2",
+  "family": "HB-TRIE2",
+  "mode": "structured",            // "structured" | "raw"
+  "raw_reason": null,              // why it opens raw: see below
+  "repair": false,                 // run.json says the structuring reply was repaired
+  "run_json_error": null,
+  "rerun_of": null,                // "homebench.ecai.M3" for a "rerun." folder
+  "duplicate_of": null,            // "fep.trie-v1" for the known byte copy "fep400.pv-trie"
+  "structuring_model": "qwen3-8b", "commit": "0de6ea3f", "started": "...",
+  "settings": {"execution": "ticks", "context": "none", "environment": "on", "memory": "off"},
+  "counts": {"listed": 400, "records": 400, "evals": 400, "traces": 0},
+  "has_stats": true,
+  "headline": {"n": 400, "n_scored": 392, "success_rate": 0.763}   // the stats "all/all" row, or null
+}
+```
+
+`family` is one of `HB-FREE HB-TRIE1 HB-TRIE2 HB-GENRE1 HB-GENRE2 HB-XGR2 SH-FREE SH-TRIE2` or
+`unknown` (derived from `run.json`'s `prompt_selection.structuring.decoding`; absent or `free` is
+free). `counts.listed` is what `run.json` names; `records` / `evals` / `traces` are files found,
+so `fep.M3.pv-trie-v2` shows `listed 600, records 598`.
+
+**Scope and the raw fallback.** A run is `raw` when it cannot be shown as step views, with the
+first applicable `raw_reason`: `no readable run.json`, `no episode records` (`homebench.ecai.M5`),
+`no evaluation files` (`fep.genre-v2-partial`, `ecai.qwen2.5-coder-7b`, `ecai.qwen3-8b`), or
+`unknown family (suite or decoding not recognised)` (a new arm). Every episode of a raw run opens
+with the fallback view (`mode: "fallback"`, section 4.4). Against the repo's 36 run folders this
+gives 32 structured and 4 raw, matching the scan's fallback list. `include_duplicates=false`
+hides the known copies (`fep400.pv-trie`, `homebench.ecai.M3.trie-set20`); they are listed and
+flagged by default.
+
+### 2.2 Episode list
+
+Query parameters (all optional): `outcome`, `error_type` (`none` = scored and no error type),
+`query_type`, `case`, `min_score`, `max_score` (an unscored episode never matches a score
+bound), `has_trace` (bool), `limit` (1-1000, default 200), `offset`. Rows are sorted by name.
+
+```json
+{"total": 57, "offset": 0, "limit": 200,
+ "facets": {"outcome": {"executed": 53}, "error_type": {"Goal Failure": 57, "none": 0, "unscored": 0},
+            "query_type": {"hb1": 20}, "case": {"feasible": 30}},
+ "items": [{"episode": "hb1_feasible_seed_2853", "query_type": "hb1", "case": "feasible",
+            "outcome": "executed", "score": 0, "error_type": "Goal Failure",
+            "has_eval": true, "eval_error": null, "has_trace": false}]}
+```
+
+`facets` count the filtered set before paging (for building filter controls); a scored episode
+without an error type is `none`, one without a readable eval is `unscored`. Records come from
+the files on disk; a zero-byte or unparsable eval gives `has_eval: false` and the parse error in
+`eval_error`, and the row stays in the list.
+
+## 3. Hazards the backend tolerates
+
+Zero-byte or unparsable record/eval/trace files (reported in `load_errors`, never raised);
+`structures[].structure` null or not an object; goal keys that are not `G<n>`; `steps[]` in log
+order rather than execution order (rule 1 below); `execution`/`final_home_state` null; a trace of
+another major schema (refused, reported); a trace with `capture.complete: false` (warned).
+
+## 4. EpisodeView (`GET .../episodes/{episode}`)
+
+```json
+{
+  "suite": "homebench", "run": "...", "episode": "...",
+  "mode": "steps",                  // "steps" | "fallback"
+  "fallback_reason": null,
+  "header": Header,
+  "evaluation": Evaluation | null,
+  "steps": [StepView],              // [] in fallback mode
+  "trace": TraceInfo,
+  "prompts": {"messages": [PoolMessage], "blobs": [any]} | null,   // null without a trace
+  "unattached_calls": [CallView],   // trace calls no step could take; normally []
+  "state": {"initial_source": "trace" | "benchmark" | "unavailable",
+            "has_initial": true, "has_final": true, "snapshot_ticks": [5, 9]},
+  "warnings": [str], "load_errors": [str],
+  "raw": {"record": ..., "evaluation": ...}      // only in fallback mode
+}
+```
+
+**Header**: `suite, run, episode, family, variant_name, query, query_type, case, outcome, error,
+error_step, wall_seconds, discovery_seconds, meta, options, rerun, code`. `rerun` is the trace's
+`{label: "re-run", prefix, of}` (or `{label, of}` derived from the folder name when there is no
+trace), else null: show the label wherever the episode is shown. `code` is the trace's
+`{commit, dirty, dirty_files, ...}` or `{commit}` from `run.json`.
+
+**Evaluation**: `{outcome, score, error_type, check, detail, breakdown, raw}` where `raw` is the
+whole `.eval.json`.
+
+**TraceInfo**: `{present: false}` or `{present, schema, rerun, code, capture, calls,
+calls_attached, calls_unattached}`. `capture.complete === false` means calls are missing from
+the trace; the view also adds a warning, and the frontend must say so.
+
+### 4.1 StepView
+
+Every step view has exactly these keys whatever its kind, so a frontend never tests for a
+missing one (`episode_viewer.stepviews.STEP_KEYS`; a test asserts it for every family and for
+the real captured traces).
+
+| key | type | meaning |
+|---|---|---|
+| `id` | string | `step-<n>`, stable per episode (n = position in the record's `steps[]`) |
+| `index` | int | position in the DISPLAY order (0-based); use this to sort |
+| `kind` | string | `segmentation`, `goal_context`, `structuring`, `env_query`, `planning`, `execution`, `finish`, `unknown` |
+| `action` | string or null | the record's raw action (`goal_structuring`, `env_goal_context`, ...) |
+| `record_step` | int or null | the record's own `steps[].step` number (log order) |
+| `title`, `summary` | string | one-line label and a short description |
+| `thought` | string or null | the record's thought text |
+| `intent_text` | string or null | the atomic intent the step is about (structuring, context, planning) |
+| `seconds` | number or null | from `meter.steps` for segmentation and each structuring; null otherwise |
+| `input` | any | the record's `action_input` as stored |
+| `output` | any | the record's `observation` as stored (usually a string) |
+| `output_json` | object/array or null | `output` parsed when it is a JSON string |
+| `data` | object | kind-specific, see below |
+| `structuring` | StructuringView or null | only for `kind: "structuring"` |
+| `llm_calls` | [CallView] | the trace's calls for this step; `[]` without a trace |
+| `warnings` | [string] | problems joining this step to the record |
+| `raw` | any | the record's `steps[]` entry, untouched (what the raw view shows) |
+
+`data` by kind: `segmentation` -> `{intents: [...]}` (the record's `intents`); `planning` ->
+`{plan: <plans[k]> | null}` (tree, impossible, explanation, source, route, outcome, devices,
+guards, ...); `execution` -> `{action: <execution.actions[k]> | null}` (name, url, parameters,
+success, status_code, ...); `finish` -> `{response}`; the others `{}`.
+
+**Joining rules** (the record's `steps[]` only says what happened):
+
+1. **Context before structuring.** The record logs `goal_structuring` before its
+   `env_goal_context`, but the context is built first (397/397 and 471/471 in the scan). Each
+   context step is moved in front of the structuring step with the same `intent_text`; `index`
+   is renumbered, `record_step` keeps the log number. A context step with no structuring step
+   stays where it was logged.
+2. **Pieces by text, then by position.** A structuring step takes the `structures[]` item with
+   the same text, a planning step the plan with the same intent, the k-th `execute_action` the
+   k-th executed action; if the text does not match, the same-position item is used; if there is
+   none, a warning is added and the piece is null.
+3. **Calls attach by messages.** Trace calls of segmentation and the reply go to those steps;
+   the structuring calls of one intent (the trie's free reply and its decoding steps share the
+   same system+user messages) are grouped by those messages and placed on the structuring step
+   whose intent the user message quotes (this holds when concurrent intents interleave in the
+   trace); planning-like calls (`planning.*`, `profiling`, `guarding`) go to the only planning
+   step, or to the one whose intent they quote. A call that fits no step is returned in
+   `unattached_calls`, never dropped.
+
+### 4.2 StructuringView (`step.structuring`)
+
+One shape for every method. Chosen by a registry keyed on `structures[].decoding.option`
+(`episode_viewer/structuring.py: RENDERERS`); a new method is one registry entry.
+
+```json
+{
+  "method": "iri_trie", "version": 2, "family": "HB-TRIE2",
+  "renderer": "iri_trie",           // "iri_trie" | "genre" | "xgrammar" | "free" | "raw_json"
+  "text": "<intent text>", "error": null, "context_unavailable": false,
+  "structure_kind": "simple",       // or "dependency", or null
+  "goals": [{"key": "G1", "fields": {...}}],   // the FINAL structure; keys are not always G<n>
+  "changes": [Change],              // free -> constrained, one per slot
+  "free_answer": str | null, "final_answer": str | null,
+  "answer_diff": [{"path": "goals.G1.artifact_name", "free": "...", "constrained": "..."}] | null,
+  "events": [Event] | null,         // trie v2 only
+  "stats": {...},                   // method counters and timings
+  "warnings": [str],
+  "raw": ...                        // the decoding block as stored (the whole item in raw_json)
+}
+```
+
+| renderer (family) | `changes` | replies and diff | `events` | `stats` |
+|---|---|---|---|---|
+| `iri_trie` v1 (HB-TRIE1) | interventions: `slot, free, decoded, how ("trie"/"nearest"), steps, conditioned, candidates` | none (v1 keeps no replies) | null | `calls, interventions, by_how` |
+| `iri_trie` v2 (HB-TRIE2, SH-TRIE2) | v1 + `evidence`, `words` (`decoded` may be null, `how: "abstain"`) | `free_answer` = the trace's `free` event text, `final_answer` = its `done` text, `answer_diff` when both parse | the trace: each event keeps all its keys plus a one-line `summary` (free, kept, invalid, forced, close, resume, step, nearest, abstain, done) | `calls, abstain, interventions, by_how` |
+| `genre` v1/v2 (HB-GENRE1/2) | `changed[]`: `slot, free, decoded, index, how: "genre"` | `free_answer` vs `answer` (fenced JSON accepted), `answer_diff` when both parse | null | beams, tokens, `masked_steps`, `dead_steps`, `ends_held`, `json_*`, `seconds`; v2: `filtered_steps`, `thinking_closed`, `v2`, `abstained[]` |
+| `xgrammar` v2 (HB-XGR2) | `changed[]`, `how: "xgrammar"` | as GENRE | null | tokens, `masked_steps`, `grammar{rules,rows,chars}`, `abstain`, `abstained[]`, `seconds` |
+| `free` (HB-FREE, SH-FREE, repair) | `[]` | none: the record keeps no reply text; with a trace see `step.llm_calls` | null | `{repair: true}` for a `pv-repair` run (told by `run.json`) |
+| `raw_json` | `[]` | none | null | `{}` |
+
+`raw_json` is the per-structure fallback: an unknown `decoding.option`, a non-object item, or a
+renderer that raised. It carries the same keys (so no special case beyond "show `raw`"), the
+item as stored in `raw`, and a warning saying why. A null/non-object `structure` (structuring
+failed) gives `goals: []`, the record's `error`, and a warning, in every renderer. A reply that
+does not parse as JSON gives no `answer_diff` and a warning; both texts are still returned.
+
+### 4.3 CallView, PoolMessage and the prompt pool (needs a trace)
+
+The trace stores each distinct message once and the trie's growing assistant prefill as
+deltas; the view keeps that, so prompt text is never repeated per call.
+
+```json
+CallView = {
+  "seq": 3, "step": "structuring.intent", "api": "chat", "model": "qwen3-4b-16k", "base_url": "...",
+  "label": "trie: decoding step",      // from the code site; falls back to the function name
+  "site": {"file": "...", "line": 518, "function": "_Decoder._call"},
+  "started": 11.9, "seconds": 0.8, "ok": true, "error": null,
+  "request": {"messages": [2, 3, 5],   // indexes into prompts.messages
+              "params": {"temperature": 0, "max_tokens": 1, "extra_body": {"$blob": 0}}},  // blob -> prompts.blobs
+  "response": {"content": "...", "reasoning": "<thinking, in full>", "tool_calls": [], "finish_reason": "stop"} | null,
+  "usage": {"tokens_in": 12286, "tokens_out": 1}
+}
+PoolMessage (whole) = {"index": 2, "kind": "whole", "role": "system", "chars": 35381, "content": "..."}
+PoolMessage (delta) = {"index": 5, "kind": "delta", "role": "assistant", "chars": 13126,
+                       "extends": 4, "append": "\","}      // full text: .../messages/5
+```
+
+`chars` is always the resolved length. A delta's full text is the extended message's text plus
+`append`; `GET .../messages/{index}` returns it resolved (`{index, role, content, ...}`).
+`response` is null when the call raised (`ok: false`, `error` set).
+
+### 4.4 Fallback mode
+
+`mode: "fallback"` (with `fallback_reason`) when the run is `raw`, the record could not be read,
+or it has no `steps` list (an old or unknown shape). Then `steps` is `[]` and `raw` holds
+`{record, evaluation}` as parsed (null for a file that could not be read; see `load_errors`).
+`header`, `evaluation`, `trace`, `prompts` and `unattached_calls` (every trace call) are still
+filled when their files exist, so a trace on a fallback episode is still browsable. The
+`.../raw?part=record|evaluation|trace|run` endpoint returns any file as stored, including the
+parse error of a broken one.
+
+## 5. StateView (`GET .../episodes/{episode}/state?at=`)
+
+`at` is a snapshot tick from `snapshot_ticks` (default: the final state). HomeBench has snapshots
+only for lockstep episodes; SimuHome for scheduled ones.
+
+```json
+{
+  "suite": "simuhome", "run": "...", "episode": "...",
+  "initial_source": "trace" | "benchmark" | "unavailable",
+  "at": "final" | 5, "snapshot_ticks": [5, 9],
+  "initial": Tree | null, "final": Tree | null,
+  "diff": Diff | null,
+  "notes": ["no final state (the episode errored before it was recorded)", ...]
+}
+Tree = {"current_tick": 31, "current_time": "...", "base_time": "...",
+        "rooms": [{"room": "kitchen", "state": {humidity: ...},
+                   "devices": [{"device_id", "device_type", "attributes": {...}, "constraints": {...}}]}],
+        "counts": {"rooms": 5, "devices": 24, "attributes": 372}}
+Diff = {"devices": [{"room", "device_id", "device_type", "touched_by_agent": bool,
+                     "changes": [{"attribute", "before", "after", "cause": "agent"|"drift"|"unattributed"}]}],
+        "room_state": [{"room", "key", "before", "after", "cause"}],
+        "added_devices": [...], "removed_devices": [...],
+        "summary": {"changed_devices", "changed_attributes", "room_state_changes",
+                    "agent", "drift", "unattributed", "added_devices", "removed_devices"}}
+```
+
+**Where the initial home comes from.** The record holds neither `home_id` nor the initial home.
+With a trace, it is the trace's `initial_state.home_config` (`initial_source: "trace"`). Without
+one it is rebuilt offline (no server, no LLM) by the harness's own `load_episode` from the
+benchmark, by the record's `episode` name: `tests.homebench.convert.load_episode`
+(`episodes/<name>.json` + `homes/home<id>.json`) for HomeBench, the SimuHome suite's
+`load_episode` for SimuHome (`initial_source: "benchmark"`). If the benchmark is missing the state
+is `unavailable`, `initial` and `diff` are null and `notes` says why. `final` is null when the
+episode errored (`final_home_state` null). Verified in the scan: initial and final share the same
+rooms, devices and attribute keys in all 33 scanned folders.
+
+**`cause`** (a device-level heuristic, not an attribute-level replay):
+
+- HomeBench: a change on a device that a *successful* executed action reached is `agent`;
+  anywhere else `unattributed` (the scan found none). Example, `hb1_feasible_seed_1085`:
+  exactly `foyer / foyer_light.brightness 83 -> 0`, `agent`.
+- SimuHome: almost every value drifts with simulated time. A change on a device no action touched
+  is `drift`; on a touched device it is `agent` unless the attribute ends `.MeasuredValue` or
+  `.CountdownTime`, which are `drift`; room-level `state` changes are `drift`. Example,
+  `fep.M1-4B/qt2_feasible_seed_16`: `utility_room_on_off_light_1 1.OnOff.OnOff False -> True` is
+  the one `agent` change, the rest drift.
+- An action that succeeds can leave no stored attribute changed (a dehumidifier's `onOff` in the
+  scan), so "agent" can be 0 for an episode that executed actions.
+- "Touched" is the device in each successful action's url (`.../<device_id>/actions/<affordance>`)
+  plus a HomeBench name's `<device>.` prefix.
+
+## 6. What it does not do
+
+- No frontend, no static files, no CORS (add when the frontend needs them).
+- No prompt-part labels (`prompt_parts.decompose_message`): the pool gives the raw messages;
+  labelling them is a later step (the labeller imports `ami_agents.*`, see the scan, section 6).
+- No attribute-level replay of actions on the initial state; the diff compares the stored states.
+- No served TD/RDF graph.
+- Records of runs without a trace show no reply text for free-arm structurings (the record does
+  not keep it); the trie v2 / GENRE / XGrammar blocks keep theirs.
+- Run folders are listed from the configured roots only; a name present in two roots resolves to
+  the first.
