@@ -146,7 +146,66 @@ not from this change; they fail on files and data this change does not touch:
 They were not re-run on a clean checkout of the base commit, so "not from this change" is
 from reading what they test, not from a baseline run.
 
-## 6. Not validated here
+## 6. The curated re-runs (task 5): coverage and size per method
+
+2026-11-26. The 16 local re-runs of `work/reports/curated_selection.md` (section 5 there lists
+each one's verdict against the original) were measured again from the files on disk, not
+from the earlier notes: for every `rerun.*/_trace/*.trace.json` the trace's call count was
+compared with the record's meter count (`meter.calls`) and, on the trie arm, with the sum of
+`structures[].decoding.calls`. Capture was on for all of them (`--capture --out-prefix rerun.`);
+no new LLM run was made in this task (the 16 were already complete, and the harness would skip
+them).
+
+**Gate answer.** The task text carried the unfilled placeholder `{{task_4.outputs.answer}}`:
+no hand-picked episode ids and no path to fep capture folders reached this step. So no episode
+was added to the selection (lists unchanged, 24 lines in `tests/homebench/curated/`), and the
+fep part was **not done**, see the GENRE / XGrammar rows.
+
+| method (arm) | episodes | traces | trace calls = meter calls | structuring calls = `decoding.calls` | `capture.complete` | `calls_failed` | thinking (`response.reasoning`) kept |
+|---|---|---|---|---|---|---|---|
+| free (M3, local) | 10 | 10 | 10 of 10 | n/a (no `decoding`) | 10 of 10 | 0 | on every non-trivial call |
+| free (M1, local) | 2 | 2 | 2 of 2 | n/a | 2 of 2 | 0 | yes |
+| trie (G2, local) | 4 | 4 | 4 of 4 | 4 of 4 (5, 5, 10, 25) | 4 of 4 | 0 | on the free first reply; the 1-token steps carry none |
+| GENRE (H2, H2-M1) | 0 | 0 | not measured | not measured | not measured | not measured | not measured |
+| XGrammar (X2) | 0 | 0 | not measured | not measured | not measured | not measured | not measured |
+
+For the trie the trace's `structuring.*` call count equals `decoding.calls` on all four
+(5, 5, 10, 25), so the prefill steps are all there; the trace holds 7, 6, 12 and 27 calls in
+total (segmentation, structuring, response). On the free arms the structuring count is 1, 2 or
+4 per episode (one per part).
+
+**GENRE and XGrammar: not validated.** No fep capture folder was given, none exists on this
+machine (`tests/homebench/results/harness/` has `rerun.*` folders only for M1, M3 and
+M3.pv-trie-v2), and the fep job (`work/reports/fep_capture_job_instructions.md`) has not been
+run by anyone that I could see. Therefore these three things are open and nothing is claimed:
+(a) that every GENRE / XGrammar structuring call appears in the trace, (b) that
+`extra_body` (`genre` / `xgrammar` `data`) is kept (on the local arms no call carries an
+`extra_body`: 0 of 16 traces, as expected, so this also proves nothing for them), (c) that the
+episode's `decoding` field still holds the server's reply fields. Their trace sizes are
+unmeasured; the estimate in the job note (a few hundred KB for the long thinking of H2-M1) is
+an estimate. What to do when the folders are copied back: section 4 of the job note, then
+`python -m tests.homebench.curated_selection` and re-run the measurement in this section
+(trace calls vs meter calls, `extra_body` count, `decoding` keys) on those folders.
+
+**Sizes, measured (bytes of `_trace/*.trace.json`).**
+
+| arm | traces | total | smallest | largest | mean |
+|---|---|---|---|---|---|
+| M3 (free) | 10 | 652,169 (637 KB) | 49,631 | 120,621 (5 calls) | 65,217 |
+| M1 (free) | 2 | 119,489 (117 KB) | 55,569 | 63,920 | 59,745 |
+| G2 (trie) | 4 | 359,759 (351 KB) | 56,589 | 146,535 (27 calls) | 89,940 |
+| all local | 16 | 1,131,417 (1.08 MB) | 49,631 | 146,535 | 70,714 |
+
+One-part episodes are 50-67 KB on the free arms and 57-61 KB on the trie; the multi-part ones
+grow with the call count (hb2, 2 parts: 81 KB free, 95 KB trie; hb4, 4 parts: 121 KB free,
+147 KB trie). That is in line with section 3 (57-98 KB for one-part episodes, with the
+earlier 4B models). The 16 re-run folders as a whole (records, scores, stats, traces) take
+about 1.9 MB on disk (`du`: 243 + 1,029 + 621 KB).
+
+Re-run verdicts (the "same verdict" count of 12 of 16 in `curated_selection.md`) are not a
+capture question; they are the flakiness the selection was built on.
+
+## 7. Not validated here
 
 * **GENRE / XGrammar** (the other half of Must Be True 2): needs `genre_server` on fep.
   Their `extra_body` path is covered only by the unit test against a mock endpoint (the
