@@ -1,0 +1,147 @@
+/**
+ * steps.js: the step timeline of one episode.
+ *
+ * Each StepView (backend_api.md, section 4.1) becomes one card in display order, with the
+ * step's input and output as stored and, by kind, what the step produced:
+ *
+ *   segmentation   the intents the request was split into
+ *   structuring    the structuring panel (structuring.js) per method
+ *   planning       the plan: route, source, outcome, tree, explanation
+ *   execution      the action: name, url, parameters, status code
+ *   finish         the reply to the user
+ *
+ * and, for a captured run, the step's LLM calls with their prompts and replies
+ * (prompts.js). Anything the card does not know how to draw stays reachable through the
+ * raw JSON of the record's own entry, folded at the bottom of the card.
+ */
+
+import { badge, details, fmtSec, h, jsonTree, note, table, valueNode } from "./dom.js";
+import { renderCalls } from "./prompts.js";
+import { renderStructuring } from "./structuring.js";
+
+// -- kind-specific parts ----------------------------------------------------------------------
+
+/** The intents a segmentation step produced: text, type, qualifiers and the model's reason. */
+function intentsTable(intents) {
+  if (!intents || !intents.length) return note("No intents.", "warn");
+  return table(["intent", "type", "qualifiers", "reason"], intents.map((i) => [
+    i.text,
+    badge(i.type || "?", "b-info"),
+    h("span", { class: "chips" }, (i.qualifiers || []).map((q) => badge(q, "b-mute"))),
+    h("span", { class: "dim" }, i.reason || ""),
+  ]));
+}
+
+/** The plan of a planning step. `plan` can be null when the record has none for the step. */
+function planBlock(plan) {
+  if (!plan) return note("The record holds no plan for this step.", "warn");
+  const root = h("div", { class: "plan" });
+  root.append(h("div", { class: "chips" },
+    plan.route ? badge(`route: ${plan.route}`, "b-info") : null,
+    plan.source ? badge(`source: ${plan.source}`, "b-mute") : null,
+    plan.outcome ? badge(`outcome: ${plan.outcome}`, plan.outcome === "plan" ? "b-ok" : "b-warn") : null,
+    plan.impossible ? badge("impossible", "b-bad") : null,
+    ...(plan.devices || []).map((d) => badge(d, "b-mute", "device the plan touches"))));
+  if (plan.explanation) root.append(h("p", { class: "quote" }, plan.explanation));
+  if (plan.tree) root.append(h("div", {}, h("b", {}, "Plan tree"), jsonTree(plan.tree, 2)));
+  return root;
+}
+
+/** The executed action: name, url, parameters, status code and whether it succeeded. */
+function actionBlock(action) {
+  if (!action) return note("The record holds no executed action for this step.", "warn");
+  return table(["action", "url", "parameters", "status", "result"], [[
+    h("b", {}, action.name || ""),
+    h("code", { class: "url" }, action.url || ""),
+    valueNode(action.parameters),
+    action.status_code === undefined ? "-" : String(action.status_code),
+    action.success ? badge("success", "b-ok") : badge("failed", "b-bad"),
+  ]]);
+}
+
+/** What a step of this kind produced, or null when the card has nothing extra to draw. */
+function kindBlock(step) {
+  switch (step.kind) {
+    case "segmentation": return intentsTable((step.data || {}).intents);
+    case "planning": return planBlock((step.data || {}).plan);
+    case "execution": return actionBlock((step.data || {}).action);
+    case "finish": return step.data && step.data.response
+      ? h("p", { class: "quote reply-text" }, step.data.response) : null;
+    default: return null;
+  }
+}
+
+// -- input and output ---------------------------------------------------------------------------------
+
+/** One side of a step's input/output: a string as text, anything else as a JSON tree. */
+function ioValue(value) {
+  if (value === null || value === undefined || value === "") return h("span", { class: "dim" }, "(empty)");
+  if (typeof value === "string") return h("pre", { class: "block" }, value);
+  return jsonTree(value, 1);
+}
+
+/** Input and output side by side. The output is shown parsed when the backend parsed it
+ *  (`output_json`), with the stored string one fold away. */
+function ioBlock(step) {
+  const output = step.output_json !== null && step.output_json !== undefined
+    ? h("div", {}, jsonTree(step.output_json, 1),
+      details("stored string", () => h("pre", { class: "block" }, String(step.output))))
+    : ioValue(step.output);
+  return h("div", { class: "io" },
+    h("div", {}, h("h4", {}, "Input"), ioValue(step.input)),
+    h("div", {}, h("h4", {}, "Output"), output));
+}
+
+// -- the card ------------------------------------------------------------------------------------------
+
+/** One step card: header line, summary, input/output, the kind's own block, the structuring
+ *  panel, the captured calls, warnings and the raw entry. */
+function stepCard(view, step) {
+  const card = h("article", { class: `step kind-${step.kind}`, id: step.id });
+  // 1. The header line: position, kind, title, time.
+  card.append(h("header", { class: "step-head" },
+    h("span", { class: "step-no" }, String(step.index + 1)),
+    badge(step.kind, "b-kind"),
+    h("strong", { class: "step-title" }, step.title),
+    step.seconds === null ? null : h("span", { class: "dim" }, fmtSec(step.seconds))));
+  if (step.summary) card.append(h("p", { class: "summary" }, step.summary));
+  if (step.thought) card.append(h("p", { class: "thought" }, step.thought));
+  // 2. What the step produced, drawn by kind; then its input and output as stored.
+  const produced = kindBlock(step);
+  if (produced) card.append(produced);
+  if (step.structuring) card.append(renderStructuring(step.structuring));
+  card.append(ioBlock(step));
+  // 3. The captured calls (prompts and replies), when the run has a trace.
+  const calls = renderCalls(view, step.llm_calls);
+  if (calls) card.append(calls);
+  // 4. Problems joining the step to the record, and the record's own entry.
+  for (const warning of step.warnings || []) card.append(note(warning, "warn"));
+  card.append(details("Raw record entry (JSON)", () => jsonTree(step.raw, 1)));
+  return card;
+}
+
+/** A row of chips that jump to each step card: the timeline's outline. */
+function stepIndex(steps) {
+  return h("nav", { class: "step-index" }, steps.map((s) => h("a", { href: `#${s.id}`, class: `idx-chip kind-${s.kind}`,
+    title: s.title, onclick: (event) => {
+      event.preventDefault();
+      document.getElementById(s.id).scrollIntoView({ behavior: "smooth", block: "start" });
+    } }, `${s.index + 1} ${s.kind}`)));
+}
+
+// -- public --------------------------------------------------------------------------------------------
+
+/** The Steps tab of an episode: the outline, then one card per step; calls the trace holds
+ *  but no step could take come last. */
+export function renderSteps(view) {
+  const root = h("div", { class: "steps" });
+  if (view.mode === "fallback") {
+    root.append(note(`This episode opens as raw JSON: ${view.fallback_reason}. See the Raw tab.`, "warn"));
+  }
+  if (view.steps.length) root.append(stepIndex(view.steps));
+  root.append(h("div", { class: "timeline-steps" }, view.steps.map((s) => stepCard(view, s))));
+  const loose = renderCalls(view, view.unattached_calls,
+    `LLM calls that fit no step (${(view.unattached_calls || []).length})`);
+  if (loose) root.append(loose);
+  return root;
+}

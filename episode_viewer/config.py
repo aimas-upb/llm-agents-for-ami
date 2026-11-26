@@ -26,7 +26,11 @@ HOMEBENCH = "homebench"
 SIMUHOME = "simuhome"
 SUITES: Tuple[str, ...] = (HOMEBENCH, SIMUHOME)
 
-DEFAULT_HOMEBENCH_ROOTS = (PROJECT_ROOT / "tests" / "homebench" / "results" / "harness",)
+# The harness runs, plus the opt-in capture re-runs (laptop runs with prompts and replies).
+DEFAULT_HOMEBENCH_ROOTS = (
+    PROJECT_ROOT / "tests" / "homebench" / "results" / "harness",
+    PROJECT_ROOT / "tests" / "homebench" / "results" / "capture_validation",
+)
 DEFAULT_SIMUHOME_ROOTS = (PROJECT_ROOT / "tests" / "simuhome" / "bench" / "results",)
 DEFAULT_HOMEBENCH_BENCHMARK = PROJECT_ROOT / "tests" / "homebench" / "ecai400"
 # The code's own default for the SimuHome benchmark (suites/simuhome.py), outside the repo.

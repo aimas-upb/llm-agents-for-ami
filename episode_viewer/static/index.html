@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Episode Replay Viewer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <!-- Top bar: what this is. The viewer reads result folders and changes nothing. -->
+  <header class="topbar">
+    <h1>Episode Replay Viewer</h1>
+    <span class="badge b-info" title="Every route of the backend is a GET">read-only</span>
+    <span class="topbar-note">HomeBench / SimuHome experiment episodes, replayed step by step</span>
+  </header>
+
+  <div class="layout">
+    <!-- Left column: suite -> experiment -> episode, with the episode filters. -->
+    <aside id="sidebar">
+      <label class="field">Suite
+        <select id="sel-suite"></select>
+      </label>
+      <label class="field">Experiment
+        <select id="sel-run"></select>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="chk-dupes" checked> show known copies
+      </label>
+      <div id="run-info" class="run-info"></div>
+
+      <fieldset class="filters">
+        <legend>Episode filters</legend>
+        <label class="field">Outcome <select id="flt-outcome"></select></label>
+        <label class="field">Error type <select id="flt-error"></select></label>
+        <label class="field">Score
+          <select id="flt-score">
+            <option value="">any</option>
+            <option value="1">1 (pass)</option>
+            <option value="0">0 (fail)</option>
+          </select>
+        </label>
+        <label class="field">Query type <select id="flt-qtype"></select></label>
+        <label class="check"><input type="checkbox" id="flt-trace"> captured prompts only</label>
+      </fieldset>
+
+      <div id="ep-count" class="ep-count"></div>
+      <div id="ep-list" class="ep-list"></div>
+      <button id="ep-more" class="btn" hidden>Load more</button>
+    </aside>
+
+    <!-- Right column: the opened episode. -->
+    <main id="main">
+      <div id="empty" class="empty">Pick a suite, an experiment and an episode on the left.</div>
+      <div id="episode"></div>
+    </main>
+  </div>
+
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

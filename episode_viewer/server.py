@@ -9,8 +9,12 @@ the harness's result folders (``run.json``, ``<episode>.json``, ``<episode>.eval
 re-runs an episode or launches an experiment. The endpoints and the step-view schema are in
 ``episode_viewer/backend_api.md``.
 
+It also serves the frontend (``episode_viewer/static/``: plain HTML, CSS and ES modules, no
+build step) at ``/`` and opens it in the browser on start.
+
 Usage (from the repo root):
-    conda run -n ami-agents python -m episode_viewer.server
+    conda run -n ami-agents python -m episode_viewer.server            # opens the browser
+    conda run -n ami-agents python -m episode_viewer.server --no-browser
     open http://127.0.0.1:8770/docs
 
 Like ``demo_viewer/server.py`` this is a FastAPI app run by uvicorn, but it needs neither SPADE
@@ -21,11 +25,15 @@ from __future__ import annotations
 
 import argparse
 import logging
+import threading
+import webbrowser
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from .config import SUITES, ViewerConfig
 from .index import (EVAL_SUFFIX, RUN_FILE, TRACE_DIR, TRACE_SUFFIX, experiment_detail,
@@ -33,12 +41,14 @@ from .index import (EVAL_SUFFIX, RUN_FILE, TRACE_DIR, TRACE_SUFFIX, experiment_d
                     summarize_run)
 from .jsonio import as_dict, read_json
 from .loader import EpisodeBundle, load_bundle, resolve_message
+from .parts import PartsUnavailable, message_parts
 from .state import diff_states, snapshot_ticks, state_at, state_tree
 from .stepviews import build_episode_view
 
 log = logging.getLogger("episode_viewer")
 
 DEFAULT_PORT = 8770
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 RAW_PARTS = ("record", "evaluation", "trace", "run")
 
 
@@ -180,6 +190,31 @@ def create_app(config: Optional[ViewerConfig] = None) -> FastAPI:
             raise HTTPException(404, f"no message {index} in this episode's trace")
         return {"index": index, **message}
 
+    @app.get("/api/experiments/{suite}/{run}/episodes/{episode}/messages/{index}/parts")
+    def episode_message_parts(suite: str, run: str, episode: str, index: int) -> Dict[str, Any]:
+        """The prompt parts of one pooled message: which code constants it is made of, the
+        glue between them and the fields filled per call (``prompt_parts.decompose_message``)."""
+        bundle = _bundle_or_404(config, suite, run, episode)
+        message = resolve_message(bundle.trace, index)
+        if message is None:
+            raise HTTPException(404, f"no message {index} in this episode's trace")
+        try:
+            return {"index": index, "role": message.get("role"),
+                    **message_parts(str(message.get("content") or ""))}
+        except PartsUnavailable as exc:
+            # The labels are an extra; the message itself is still readable without them.
+            raise HTTPException(501, f"prompt parts unavailable: {exc}") from exc
+
+    # -- the frontend --------------------------------------------------------------
+
+    if STATIC_DIR.is_dir():
+        app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+        @app.get("/", include_in_schema=False)
+        def index_page() -> FileResponse:
+            """The single page of the frontend."""
+            return FileResponse(STATIC_DIR / "index.html")
+
     return app
 
 
@@ -188,8 +223,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Read-only Episode Replay Viewer backend")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--no-browser", action="store_true",
+                        help="do not open the viewer in the browser on start")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO)
+    # Open the page a moment after the server starts listening (a timer, so uvicorn.run can
+    # block); a headless box without a browser just gets a False from webbrowser.open.
+    if not args.no_browser:
+        threading.Timer(1.5, webbrowser.open, args=(f"http://{args.host}:{args.port}/",)).start()
     uvicorn.run(create_app(), host=args.host, port=args.port, log_level="info")
 
 

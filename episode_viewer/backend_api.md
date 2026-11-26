@@ -52,6 +52,8 @@ name cannot leave its root: anything else is a 404.
 | `GET .../episodes/{episode}/state?at=` | **StateView** (section 5) |
 | `GET .../episodes/{episode}/raw?part=` | `{part, file, data, error}` (the raw-JSON fallback) |
 | `GET .../episodes/{episode}/messages/{index}` | one pooled prompt message in full |
+| `GET .../episodes/{episode}/messages/{index}/parts` | the message's labelled parts (`{index, role, static_chars, dynamic_chars, root}`, 501 when the labeller cannot be imported) |
+| `GET /` and `GET /static/*` | the frontend (`episode_viewer/static/`, see `frontend_readme.md`) |
 
 Errors: 404 (unknown suite, run, episode, message, snapshot tick, or a missing file for `raw`),
 422 (bad query parameter), 405 (any method but GET).
@@ -328,9 +330,11 @@ rooms, devices and attribute keys in all 33 scanned folders.
 
 ## 6. What it does not do
 
-- No frontend, no static files, no CORS (add when the frontend needs them).
-- No prompt-part labels (`prompt_parts.decompose_message`): the pool gives the raw messages;
-  labelling them is a later step (the labeller imports `ami_agents.*`, see the scan, section 6).
+- No CORS (the frontend is served by the same app, so it needs none).
+- Prompt-part labels are a separate request, not part of the episode view: `.../messages/{index}/parts`
+  runs `tests/homebench/prompt_parts.decompose_message` on one message (it imports `ami_agents.*`,
+  so it is loaded on the first call) and returns a tree: `{kind, name, source, chars, children | text}`,
+  `text` on leaves only.
 - No attribute-level replay of actions on the initial state; the diff compares the stored states.
 - No served TD/RDF graph.
 - Records of runs without a trace show no reply text for free-arm structurings (the record does

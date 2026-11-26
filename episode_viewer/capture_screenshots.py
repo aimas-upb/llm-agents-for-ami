@@ -1,0 +1,342 @@
+"""Take the viewer's screenshots with a headless Edge/Chrome, and check the page for errors.
+
+The frontend has no test runner of its own (it is plain JS, no build step), so this drives the
+real page in a real browser over the DevTools protocol: it opens a route of the running viewer,
+waits for the episode to render, clicks what a reader would click, and writes a PNG. Any
+console error or uncaught exception during a scenario is printed and makes the exit code 1,
+so it is also the smoke test of the page.
+
+    # terminal 1                                   (from the repo root)
+    conda run -n ami-agents python -m episode_viewer.server --no-browser
+    # terminal 2
+    conda run -n ami-agents python -m episode_viewer.capture_screenshots --scenario all
+
+    --scenario NAME   one scenario of SCENARIOS (see --list), or `all`
+    --out DIR         where the PNGs go (default episode_viewer/screenshots/)
+    --base-url URL    the running viewer (default http://127.0.0.1:8770)
+    --browser PATH    msedge / chrome executable (found on the usual Windows/Linux paths)
+    --eval JS         instead of a scenario: open --route, evaluate JS, print the result
+
+It needs the `websockets` package (already in the repo's env) and a Chromium browser; it reads
+the viewer through the browser and writes nothing but the PNGs.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+from websockets.sync.client import connect
+
+log = logging.getLogger("episode_viewer.screenshots")
+
+PACKAGE_DIR = Path(__file__).resolve().parent
+DEFAULT_OUT = PACKAGE_DIR / "screenshots"
+DEBUG_PORT = 9333
+PAGE_WIDTH = 1500
+BROWSER_CANDIDATES = (
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    "microsoft-edge", "google-chrome", "chromium", "chrome",
+)
+
+# The three episodes of the README's screenshots (all present in this repo's result folders).
+TRIE_RUN, GENRE_RUN, EPISODE = "fep.trie-v2-m1", "fep.genre-v2-m1", "hb1_feasible_seed_2269"
+CAPTURED_RUN, CAPTURED_EPISODE = "rerun.homebench.ecai.M1-4B.pv-trie-v2", "hb1_feasible_seed_1085"
+
+
+# -- a minimal DevTools client -----------------------------------------------------------------
+
+def find_browser(explicit: Optional[str]) -> str:
+    """The browser executable: ``explicit``, else the first usual location that exists."""
+    for candidate in ([explicit] if explicit else BROWSER_CANDIDATES):
+        if candidate and (Path(candidate).is_file() or shutil.which(candidate)):
+            return candidate
+    raise SystemExit("no Edge/Chrome found; pass --browser PATH")
+
+
+class Browser:
+    """A headless browser with one page, driven over the DevTools protocol.
+
+    Use as a context manager. ``errors`` collects console errors and uncaught exceptions
+    seen since the last ``navigate``.
+    """
+
+    def __init__(self, executable: str, width: int = PAGE_WIDTH) -> None:
+        self.executable = executable
+        self.width = width
+        self.errors: List[str] = []
+        self._next_id = 0
+        self._profile = Path(tempfile.mkdtemp(prefix="episode-viewer-browser-"))
+
+    # -- lifecycle -----------------------------------------------------------------------
+
+    def __enter__(self) -> "Browser":
+        # 1. Start the browser with a throw-away profile and the debugging port open.
+        self._process = subprocess.Popen(
+            [self.executable, "--headless=new", f"--remote-debugging-port={DEBUG_PORT}",
+             f"--user-data-dir={self._profile}", "--no-first-run", "--disable-gpu",
+             f"--window-size={self.width},1000", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # 2. Wait for the page target, then attach to its websocket.
+        url = self._wait_for_target()
+        # (websockets' sync client is a context manager; entered here, left in __exit__.)
+        self._ws_context = connect(url, max_size=None)
+        self._ws = self._ws_context.__enter__()
+        for domain in ("Page", "Runtime", "Log"):
+            self.call(f"{domain}.enable")
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        try:
+            self._ws_context.__exit__(*exc)
+        finally:
+            self._process.terminate()
+            try:
+                self._process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self._process.kill()
+            shutil.rmtree(self._profile, ignore_errors=True)
+
+    def _wait_for_target(self) -> str:
+        """The websocket url of the first page the browser opened (polled for ~15 s)."""
+        for _ in range(60):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{DEBUG_PORT}/json", timeout=2) as response:
+                    pages = [t for t in json.load(response) if t.get("type") == "page"]
+                if pages:
+                    return pages[0]["webSocketDebuggerUrl"]
+            except OSError:
+                pass
+            time.sleep(0.25)
+        raise SystemExit("the browser did not open its debugging port")
+
+    # -- protocol ------------------------------------------------------------------------
+
+    def _note_event(self, message: Dict[str, Any]) -> None:
+        """Keep the console errors and exceptions the page raised."""
+        method, params = message.get("method"), message.get("params", {})
+        if method == "Runtime.exceptionThrown":
+            detail = params["exceptionDetails"]
+            self.errors.append(f"exception: {detail.get('exception', {}).get('description') or detail.get('text')}")
+        elif method == "Runtime.consoleAPICalled" and params.get("type") == "error":
+            self.errors.append("console.error: " + " ".join(str(a.get("value", a.get("description", ""))) for a in params["args"]))
+        elif method == "Log.entryAdded" and params["entry"].get("level") == "error":
+            self.errors.append(f"log: {params['entry'].get('text')} {params['entry'].get('url', '')}")
+
+    def call(self, method: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Send one command and return its result (events met on the way are noted)."""
+        self._next_id += 1
+        self._ws.send(json.dumps({"id": self._next_id, "method": method, "params": params or {}}))
+        while True:
+            message = json.loads(self._ws.recv(timeout=60))
+            if message.get("id") == self._next_id:
+                if "error" in message:
+                    raise RuntimeError(f"{method}: {message['error']}")
+                return message.get("result", {})
+            self._note_event(message)
+
+    # -- page actions --------------------------------------------------------------------
+
+    def evaluate(self, expression: str) -> Any:
+        """Evaluate JS in the page (promises awaited) and return its JSON value."""
+        result = self.call("Runtime.evaluate", {"expression": expression, "awaitPromise": True,
+                                                "returnByValue": True})
+        if "exceptionDetails" in result:
+            raise RuntimeError(f"JS failed: {result['exceptionDetails'].get('exception', {}).get('description')}")
+        return result["result"].get("value")
+
+    def wait_for(self, condition: str, timeout: float = 25.0) -> None:
+        """Poll a JS condition until it is true (events are drained meanwhile)."""
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.evaluate(f"Boolean({condition})"):
+                return
+            time.sleep(0.25)
+        raise TimeoutError(f"page never satisfied: {condition}\nerrors: {self.errors}")
+
+    def navigate(self, url: str) -> None:
+        """Load ``url`` fresh (a new document, so no state leaks between scenarios)."""
+        self.errors.clear()
+        self.call("Page.navigate", {"url": "about:blank"})
+        self.call("Page.navigate", {"url": url})
+        self.wait_for("document.readyState === 'complete'")
+
+    def screenshot(self, path: Path, selector: Optional[str] = None, pad: int = 8,
+                   max_height: Optional[int] = None) -> None:
+        """Write a PNG of the whole page, or of the first element matching ``selector``
+        (cut to its first ``max_height`` pixels when given).
+
+        The viewport is made as tall as the page first, so nothing scrolls and a sticky bar
+        stays where it is in the layout instead of covering the clip."""
+        height = int(self.evaluate("document.documentElement.scrollHeight"))
+        self.call("Emulation.setDeviceMetricsOverride", {"width": self.width, "height": max(height, 1000),
+                                                         "deviceScaleFactor": 1, "mobile": False})
+        time.sleep(0.4)
+        params: Dict[str, Any] = {"format": "png"}
+        if selector:
+            box = self.evaluate(f"""(() => {{ const r = document.querySelector({json.dumps(selector)})
+              .getBoundingClientRect(); return [r.x + scrollX, r.y + scrollY, r.width, r.height]; }})()""")
+            x, y = max(box[0] - pad, 0), max(box[1] - pad, 0)
+            params["clip"] = {"x": x, "y": y, "width": min(box[2] + 2 * pad, self.width - x),
+                              "height": min(box[3] + 2 * pad, max_height or 10 ** 6), "scale": 1}
+        data = self.call("Page.captureScreenshot", params)["data"]
+        self.call("Emulation.clearDeviceMetricsOverride")
+        import base64
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(base64.b64decode(data))
+        log.info("wrote %s (%d KB)", path.name, path.stat().st_size // 1024)
+
+    def click(self, selector: str, index: int = 0) -> None:
+        """Click the ``index``-th element matching ``selector`` (a details summary toggles)."""
+        found = self.evaluate(f"""(() => {{ const e = document.querySelectorAll({json.dumps(selector)})[{index}];
+          if (!e) return false; e.click(); return true; }})()""")
+        if not found:
+            raise LookupError(f"nothing to click: {selector}[{index}]")
+
+
+# -- scenarios ---------------------------------------------------------------------------------------
+
+class Shots:
+    """What a scenario needs: the browser, the base url and where the PNGs go."""
+
+    def __init__(self, browser: Browser, base: str, out: Path) -> None:
+        self.browser, self.base, self.out = browser, base, out
+
+    def open(self, route: str, ready: str = ".episode-view[data-ready] .tab-panel > *") -> None:
+        """Open ``route`` (a hash) and wait until the CSS selector ``ready`` matches."""
+        self.browser.navigate(f"{self.base}/#/{route.lstrip('/')}")
+        self.browser.wait_for(f"document.querySelector({json.dumps(ready)})")
+
+    def shot(self, name: str, selector: Optional[str] = None, max_height: Optional[int] = None) -> None:
+        """Write ``<out>/<name>.png`` (see Browser.screenshot)."""
+        self.browser.screenshot(self.out / f"{name}.png", selector, max_height=max_height)
+
+    def open_event_rows(self, kinds: List[str]) -> None:
+        """Open the trie timeline rows of these event kinds (click their summaries)."""
+        self.browser.evaluate("""((kinds) => { for (const row of document.querySelectorAll('.ev-row')) {
+          const chip = row.querySelector('.ev-chip'); if (chip && kinds.includes(chip.textContent)) row.open = true; } })(%s)"""
+                              % json.dumps(kinds))
+
+
+def scenario_selectors(s: Shots) -> None:
+    """Suite -> experiment -> episode selectors with a filter applied."""
+    s.open(f"/homebench/{TRIE_RUN}/{EPISODE}")
+    s.browser.evaluate("""(() => { const sel = document.getElementById('flt-error'); sel.value = 'Not Reported Infeasible';
+      sel.dispatchEvent(new Event('change')); })()""")
+    s.browser.wait_for("document.getElementById('ep-count').textContent.startsWith('36 of')")
+    s.shot("selectors_filters", "#sidebar", max_height=700)
+
+
+def scenario_trie(s: Shots) -> None:
+    """A trie episode: the timeline, then the trie's decision trace opened."""
+    s.open(f"/homebench/{TRIE_RUN}/{EPISODE}")
+    s.shot("trie_overview", "#main")
+    s.open_event_rows(["invalid", "close"])
+    s.shot("trie_structuring", ".kind-structuring .struct")
+
+
+def scenario_genre(s: Shots) -> None:
+    """The same episode under GENRE: free vs constrained answer with the changed slot."""
+    s.open(f"/homebench/{GENRE_RUN}/{EPISODE}")
+    s.shot("genre_overview", "#main")
+    s.shot("genre_structuring", ".kind-structuring .struct")
+
+
+def scenario_captured(s: Shots) -> None:
+    """A captured re-run: the header labels, a prompt with its parts labelled, the thinking."""
+    route = f"/homebench/{CAPTURED_RUN}/{CAPTURED_EPISODE}"
+    s.open(route)
+    s.shot("captured_overview", "#main")
+    # 1. The first structuring call, one system message opened: its labelled parts load.
+    b = s.browser
+    b.evaluate("document.querySelector('.kind-structuring .call .msg').open = true")
+    b.wait_for("document.querySelector('.kind-structuring .parts .part')")
+    s.shot("captured_prompt_parts", ".kind-structuring .calls-fold")
+    # 2. The thinking, collapsed by default (the shot above), then opened in full.
+    b.evaluate("document.querySelector('.kind-structuring .thinking-fold').open = true")
+    s.shot("captured_thinking_open", ".kind-structuring .call")
+    # 3. The other tabs of the same episode.
+    # The home as a tree: open the "Final home" view.
+    s.open(f"{route}?tab=home", ready=".home .chips")
+    b.click(".home .mini-tab", 2)
+    b.wait_for("document.querySelector('.home .room')")
+    s.shot("captured_home_tree", ".tab-panel")
+    for tab, ready in (("home", ".home .chips"), ("evaluation", ".eval .eval-top"), ("timing", ".timing .tbl")):
+        s.open(f"{route}?tab={tab}", ready=ready)
+        s.shot(f"captured_{tab}", ".tab-panel")
+
+
+def scenario_other(s: Shots) -> None:
+    """SimuHome (state drift) and a run that opens as raw JSON: both must render."""
+    s.open("simuhome/fep.M1-4B/qt2_feasible_seed_16?tab=home", ready=".home .chips")
+    s.shot("simuhome_home", ".tab-panel")
+    s.open("simuhome/fep.M1-4B/qt2_feasible_seed_16")
+    s.shot("simuhome_steps", "#main")
+    # A raw run: pick its first episode in the list; the episode opens on the Raw tab.
+    s.open("homebench/fep.genre-v2-partial", ready=".ep-row")
+    s.browser.click(".ep-row")
+    s.browser.wait_for("document.querySelector('.tab-panel[data-tab=raw] .jt')")
+    s.shot("raw_fallback", "#main")
+
+
+SCENARIOS: Dict[str, Callable[[Shots], None]] = {
+    "selectors": scenario_selectors, "trie": scenario_trie, "genre": scenario_genre,
+    "captured": scenario_captured, "other": scenario_other,
+}
+
+
+# -- main ------------------------------------------------------------------------------------------------------
+
+def main() -> int:
+    """Run the chosen scenarios; exit 1 when a page raised an error or a scenario failed."""
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--scenario", default="all", help="a name from --list, or all")
+    parser.add_argument("--list", action="store_true", help="list the scenarios and stop")
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--base-url", default="http://127.0.0.1:8770")
+    parser.add_argument("--browser", default=None)
+    parser.add_argument("--route", default="homebench",
+                        help="the hash route for --eval, e.g. homebench/<run>/<episode>?tab=home")
+    parser.add_argument("--eval", default=None, help="evaluate JS on --route and print the result")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if args.list:
+        print("\n".join(SCENARIOS))
+        return 0
+    failed = False
+    with Browser(find_browser(args.browser)) as browser:
+        shots = Shots(browser, args.base_url.rstrip("/"), args.out)
+        # 1. Probe mode: one expression, printed.
+        if args.eval:
+            browser.navigate(f"{shots.base}/#/{args.route.lstrip('/')}")
+            time.sleep(2.5)
+            print(json.dumps(browser.evaluate(args.eval), indent=1))
+            print("errors:", browser.errors)
+            return 1 if browser.errors else 0
+        # 2. Scenarios: each one reports the page errors it caused.
+        for name in (SCENARIOS if args.scenario == "all" else [args.scenario]):
+            log.info("scenario %s", name)
+            try:
+                SCENARIOS[name](shots)
+            except (TimeoutError, LookupError, RuntimeError, KeyError) as exc:
+                log.error("scenario %s failed: %s", name, exc)
+                failed = True
+            for error in browser.errors:
+                log.error("page error in %s: %s", name, error)
+                failed = True
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -18,18 +18,23 @@ The groups, and what each pins:
 * trace: a captured run yields all steps and all calls, prompts stored once, deltas resolved;
 * state: the room -> device tree and the initial-vs-final diff (agent change vs drift);
 * server: the endpoints, 404/405, path safety, and that nothing is ever written.
+* frontend: the page and its modules are served and complete, the prompt-parts route, the
+  browser opens on start unless told not to.
 """
 
 import copy
 import json
 import os
+import re
+import sys
+import types
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from episode_viewer import families, structuring
-from episode_viewer.config import HOMEBENCH, SIMUHOME, ViewerConfig
+from episode_viewer import families, parts, server as server_module, structuring
+from episode_viewer.config import DEFAULT_HOMEBENCH_ROOTS, HOMEBENCH, SIMUHOME, ViewerConfig
 from episode_viewer.index import list_episodes, list_experiments, resolve_run_dir, summarize_run
 from episode_viewer.loader import load_bundle, resolve_message
 from episode_viewer.server import create_app
@@ -920,7 +925,76 @@ class TestServer:
             base = f"/api/experiments/{run['suite']}/{run['run']}"
             c.get(base)
             for ep in c.get(f"{base}/episodes").json()["items"]:
-                for suffix in ("", "/state", "/raw", "/raw?part=trace", "/messages/0"):
+                for suffix in ("", "/state", "/raw", "/raw?part=trace", "/messages/0",
+                               "/messages/0/parts"):
                     c.get(f"{base}/episodes/{ep['episode']}{suffix}")
         assert snapshot(tmp_path) == before
         assert os.path.isdir(tmp_path / "hb")
+
+
+# -- the frontend: static files, prompt parts, browser on start ---------------------------
+
+STATIC = PROJECT_ROOT / "episode_viewer" / "static"
+
+
+class TestFrontend:
+    """What the browser page needs from the backend (the page itself is exercised by
+    ``episode_viewer/capture_screenshots.py`` in a real browser)."""
+
+    def test_the_index_and_every_module_it_loads_are_served(self, client):
+        c, _ = client
+        index = c.get("/")
+        assert index.status_code == 200 and "Episode Replay Viewer" in index.text
+        # 1. Everything the page links to, and everything the modules import, must exist.
+        wanted = set(re.findall(r'(?:href|src)="(/static/[^"]+)"', index.text))
+        for module in sorted((STATIC / "js").glob("*.js")):
+            for target in re.findall(r'from "\./([a-z]+\.js)"', module.read_text(encoding="utf-8")):
+                assert (STATIC / "js" / target).is_file(), f"{module.name} imports {target}"
+            wanted.add(f"/static/js/{module.name}")
+        assert wanted >= {"/static/app.css", "/static/js/main.js"}
+        for url in wanted:
+            assert c.get(url).status_code == 200, url
+
+    def test_the_parts_route_labels_a_message_and_404s_on_a_missing_one(self, client):
+        c, _ = client
+        base = f"/api/experiments/homebench/run1/episodes/{EPISODE}/messages"
+        body = c.get(f"{base}/0/parts").json()
+        assert body["index"] == 0 and body["role"] and body["root"]["chars"] > 0
+        assert body["static_chars"] + body["dynamic_chars"] == body["root"]["chars"]
+        assert c.get(f"{base}/999/parts").status_code == 404
+
+    def test_the_parts_route_answers_501_when_the_labeller_cannot_load(self, client, monkeypatch):
+        c, _ = client
+
+        def broken(text):
+            raise parts.PartsUnavailable("no prompt modules")
+
+        monkeypatch.setattr(server_module, "message_parts", broken)
+        response = c.get(f"/api/experiments/homebench/run1/episodes/{EPISODE}/messages/0/parts")
+        assert response.status_code == 501 and "no prompt modules" in response.json()["detail"]
+
+    def test_part_to_json_keeps_text_on_leaves_only(self):
+        leaf = types.SimpleNamespace(kind="field", name="x", source="s", chars=3, text="abc", children=[])
+        root = types.SimpleNamespace(kind="template", name="T", source="t", chars=3, text="abc",
+                                     children=[leaf])
+        tree = parts.part_to_json(root)
+        assert "text" not in tree and tree["children"][0]["text"] == "abc"
+
+    def test_unknown_text_is_one_dynamic_part(self):
+        result = parts.message_parts("an input no template knows")
+        assert result["root"]["kind"] == "dynamic" and result["dynamic_chars"] == result["root"]["chars"]
+
+    def test_the_captured_re_runs_are_a_default_run_root(self):
+        assert any(root.name == "capture_validation" for root in DEFAULT_HOMEBENCH_ROOTS)
+
+    @pytest.mark.parametrize("flag, opens", [([], True), (["--no-browser"], False)])
+    def test_the_browser_opens_on_start_unless_told_not_to(self, monkeypatch, flag, opens):
+        opened = []
+        monkeypatch.setattr(sys, "argv", ["server", *flag])
+        monkeypatch.setattr(server_module.uvicorn, "run", lambda *a, **k: None)
+        monkeypatch.setattr(server_module.webbrowser, "open", lambda url: opened.append(url))
+        # The timer would fire after 1.5 s; run its callback at once so the test is instant.
+        monkeypatch.setattr(server_module.threading, "Timer",
+                            lambda delay, fn, args=(): types.SimpleNamespace(start=lambda: fn(*args)))
+        server_module.main()
+        assert opened == (["http://127.0.0.1:8770/"] if opens else [])

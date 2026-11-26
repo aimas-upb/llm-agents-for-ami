@@ -13,6 +13,9 @@ Modules, in the order data flows through them:
     loader      one episode: record + eval + trace + initial state, merged
     structuring registry of per-method structuring renderers (trie, GENRE, XGrammar, free)
     stepviews   the record and the trace normalised into step views
+    parts       the labelled parts of one prompt message (wraps tests/homebench/prompt_parts)
     state       room -> device state tree and the initial-vs-final diff
-    server      the FastAPI app (``python -m episode_viewer.server``)
+    server      the FastAPI app (``python -m episode_viewer.server``); also serves the frontend
+    static/     the frontend: plain HTML, CSS and ES modules, no build step (frontend_readme.md)
+    capture_screenshots   drives the frontend in a headless browser: screenshots and a smoke test
 """
