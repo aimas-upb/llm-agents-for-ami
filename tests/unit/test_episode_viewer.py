@@ -334,6 +334,13 @@ class TestFamilies:
     def test_a_run_is_told_by_its_decoding_axis(self, suite, axis, family):
         assert families.run_family(suite, make_run_json("r", axis, suite)) == family
 
+    @pytest.mark.parametrize("family, expected", [
+        ("HB-FREE", ("free", 0)), ("HB-TRIE1", ("iri_trie", 1)), ("SH-TRIE2", ("iri_trie", 2)),
+        ("HB-GENRE2", ("genre", 2)), ("HB-XGR2", ("xgrammar", 2)), ("unknown", None),
+        (None, None), ("HB-BEAM9", None), ("XX-TRIE1", None)])
+    def test_a_family_id_names_its_method(self, family, expected):
+        assert families.method_of_family(family) == expected
+
     def test_a_missing_run_json_is_unknown_and_repair_is_read_from_it(self):
         assert families.run_family(HOMEBENCH, None) == "unknown"
         repaired = make_run_json("r", "free")
@@ -592,6 +599,38 @@ class TestFallbacks:
         v = view["steps"][2]["structuring"]
         assert v["goals"] == [] and v["error"] == "LLM said no"
         assert "structure is missing" in v["warnings"][0]
+
+    @pytest.mark.parametrize("kind, renderer, family", [
+        ("trie1", "iri_trie", "HB-TRIE1"), ("trie2", "iri_trie", "HB-TRIE2"),
+        ("genre2", "genre", "HB-GENRE2"), ("xgr2", "xgrammar", "HB-XGR2")])
+    def test_a_failed_structuring_on_a_constrained_run_keeps_the_runs_method(
+            self, tmp_path, kind, renderer, family):
+        # A timeout before the decoder wrote its block leaves no ``decoding``: it must not
+        # be shown as a free-arm structuring.
+        record = make_record(HOMEBENCH, kind)
+        record["structures"][0].update(structure=None, decoding=None, error="Request timed out.")
+        view, _, _ = build_view(tmp_path, kind, record=record)
+        v = view["steps"][2]["structuring"]
+        assert (v["renderer"], v["family"]) == (renderer, family)
+        assert v["goals"] == [] and v["error"] == "Request timed out."
+        assert any("run's configured one" in w for w in v["warnings"])
+
+    def test_the_step_summary_counts_slots_the_answers_differ_on_when_changed_is_empty(self, tmp_path):
+        # An abstention can null slots without the server listing them in ``changed``.
+        record = make_record(HOMEBENCH, "genre2")
+        record["structures"][0]["decoding"]["changed"] = []
+        view, _, _ = build_view(tmp_path, "genre2", record=record)
+        step = view["steps"][2]
+        diff_rows = len(step["structuring"]["answer_diff"])
+        assert step["structuring"]["changes"] == [] and diff_rows > 0
+        assert f"{diff_rows} change(s)" in step["summary"]
+
+    def test_a_failed_structuring_on_a_free_run_stays_free(self, tmp_path):
+        record = make_record()
+        record["structures"][0].update(structure=None, decoding=None, error="Request timed out.")
+        view, _, _ = build_view(tmp_path, record=record)
+        v = view["steps"][2]["structuring"]
+        assert v["renderer"] == "free" and not any("configured" in w for w in v["warnings"])
 
     def test_a_record_without_steps_is_a_fallback_with_the_raw_record(self, tmp_path):
         record = make_record()

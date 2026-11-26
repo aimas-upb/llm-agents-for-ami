@@ -36,7 +36,8 @@ import logging
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from .families import FREE, GENRE, IRI_TRIE, UNKNOWN, XGRAMMAR, family_id, method_of_decoding
+from .families import (FREE, GENRE, IRI_TRIE, UNKNOWN, XGRAMMAR, family_id, method_of_decoding,
+                       method_of_family)
 from .jsonio import as_dict, as_list
 
 log = logging.getLogger(__name__)
@@ -305,8 +306,20 @@ def render_structure(item: Any, ctx: Dict[str, Any]) -> Dict[str, Any]:
     # 1. Not an object at all: nothing to render.
     if not isinstance(item, dict):
         return render_raw(item, ctx, "structure item is not an object")
-    # 2. Pick the renderer by the decoding option; unknown options go to the fallback.
+    # 2. A structuring that failed before the decoder wrote its block has no ``decoding``;
+    #    on a constrained run it still belongs to that run's method, not to the free arm.
     decoding = item.get("decoding")
+    run_method = method_of_family(ctx.get("family"))
+    if (decoding is None and not isinstance(item.get("structure"), dict)
+            and run_method is not None and run_method[0] in RENDERERS
+            and run_method[0] != FREE):
+        view = RENDERERS[run_method[0]](item, ctx)
+        view["version"] = run_method[1]
+        view["family"] = ctx["family"]
+        view["warnings"].append("structuring failed before the decoder wrote its block; "
+                                "the method is the run's configured one")
+        return view
+    # 3. Pick the renderer by the decoding option; unknown options go to the fallback.
     option = None if decoding is None else as_dict(decoding).get("option")
     if decoding is not None and not isinstance(option, str):
         option = UNKNOWN
@@ -314,7 +327,7 @@ def render_structure(item: Any, ctx: Dict[str, Any]) -> Dict[str, Any]:
         else None
     if renderer is None:
         return render_raw(item, ctx, f"no renderer for decoding option {option!r}")
-    # 3. A renderer that raises on an unexpected shape also lands on the fallback.
+    # 4. A renderer that raises on an unexpected shape also lands on the fallback.
     try:
         return renderer(item, ctx)
     except Exception as exc:  # noqa: BLE001 - a viewer must survive any stored shape

@@ -290,9 +290,34 @@ def scenario_other(s: Shots) -> None:
     s.shot("raw_fallback", "#main")
 
 
+# (shot name, route, selector, max height) of the walkthrough in work/reports/walkthrough_report.md:
+# a trie episode with interventions (captured), GENRE with changed slots, a mixed episode
+# (captured, 27 calls), a structuring that failed, an XGrammar curated episode, SimuHome with
+# the trie, and a record with no steps list.
+WALKTHROUGH = (
+    ("wt_a_trie_intervention", "homebench/rerun.homebench.ecai.M1-4B.pv-trie-v2/hb1_infeasible_seed_3034",
+     ".kind-structuring .struct", 3600),
+    ("wt_b_genre_changed", "homebench/fep.genre-v2-m1/hb9_mixed_seed_5_fixed", "#main", 2600),
+    ("wt_c_mixed_infeasible", "homebench/rerun.homebench.ecai.M3.pv-trie-v2/hb4_mixed_seed_383", "#main", 3000),
+    ("wt_c_failed_structuring", "homebench/fep.trie-v1/hb1_infeasible_seed_38", "#main", None),
+    ("wt_d_xgrammar_curated", "homebench/fep.xgrammar-v2/hb1_feasible_seed_4370", "#main", 2600),
+    ("wt_e_simuhome_trie", "simuhome/fep.M3.pv-trie-v2/qt1_feasible_seed_1", "#main", 2600),
+    ("wt_e_no_steps", "simuhome/fep.M1-4B/qt4-1_feasible_seed_31?tab=raw", "#main", 1800),
+)
+
+
+def scenario_walkthrough(s: Shots) -> None:
+    """The episodes of the walkthrough report, one screenshot each (trie rows opened)."""
+    for name, route, selector, max_height in WALKTHROUGH:
+        s.open(route)
+        if name == "wt_a_trie_intervention":
+            s.open_event_rows(["invalid", "close", "forced"])
+        s.shot(name, selector, max_height=max_height)
+
+
 SCENARIOS: Dict[str, Callable[[Shots], None]] = {
     "selectors": scenario_selectors, "trie": scenario_trie, "genre": scenario_genre,
-    "captured": scenario_captured, "other": scenario_other,
+    "captured": scenario_captured, "other": scenario_other, "walkthrough": scenario_walkthrough,
 }
 
 

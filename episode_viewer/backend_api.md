@@ -236,6 +236,13 @@ One shape for every method. Chosen by a registry keyed on `structures[].decoding
 | `free` (HB-FREE, SH-FREE, repair) | `[]` | none: the record keeps no reply text; with a trace see `step.llm_calls` | null | `{repair: true}` for a `pv-repair` run (told by `run.json`) |
 | `raw_json` | `[]` | none | null | `{}` |
 
+A structuring that failed before the decoder wrote its `decoding` block (a timeout) has no block, so
+the item alone reads as the free arm. On a constrained run the view takes the run's own method
+instead (`family`, `version` and `renderer` from the run's family, `goals: []`, the record's
+`error`, and a warning saying so); on a free run it stays `free`. A step's `summary` counts a
+change per slot of `changes` or per row of `answer_diff`, whichever is longer, because an
+abstention can null slots without the method listing them.
+
 `raw_json` is the per-structure fallback: an unknown `decoding.option`, a non-object item, or a
 renderer that raised. It carries the same keys (so no special case beyond "show `raw`"), the
 item as stored in `raw`, and a warning saying why. A null/non-object `structure` (structuring

@@ -151,8 +151,11 @@ def _summary_and_title(kind: str, action: str, view: Dict[str, Any]) -> None:
     elif kind == "structuring":
         view["title"] = f"Structuring: {_clip(intent, 60)}"
         s = view["structuring"]
+        # A constrained decode can rewrite slots (an abstention nulls them) without the
+        # method listing them in ``changes``; the free-vs-final diff counts those too.
+        n_changed = max(len(s["changes"]), len(s["answer_diff"] or [])) if s else 0
         view["summary"] = (f"{s['family']}: {len(s['goals'])} goal(s), "
-                           f"{len(s['changes'])} change(s)") if s else "no structure found"
+                           f"{n_changed} change(s)") if s else "no structure found"
     elif kind == "goal_context":
         view["title"] = f"Home context: {_clip(intent, 60)}"
         view["summary"] = _clip(as_dict(view["output_json"]).get("scope", view["output"]))
@@ -473,7 +476,8 @@ def build_episode_view(bundle: EpisodeBundle, run_row: Dict[str, Any]) -> Dict[s
             doc["trace"] = _trace_block(bundle, 0, len(doc["unattached_calls"]))
         return doc
     # 2. Step views, then the trace's calls attached to them.
-    ctx = {"suite": bundle.suite, "repair": run_row.get("repair")}
+    ctx = {"suite": bundle.suite, "repair": run_row.get("repair"),
+           "family": run_row.get("family")}
     steps, structure_step = _build_steps(record, ctx)
     doc["steps"] = steps
     if bundle.trace:

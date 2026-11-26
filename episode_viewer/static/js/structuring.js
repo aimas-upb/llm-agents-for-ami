@@ -238,13 +238,16 @@ function answersBlock(st) {
 export function renderStructuring(st) {
   const root = h("section", { class: "struct" });
   // 1. What ran, and the verdict in one line: changed or not.
-  const changed = (st.changes || []).length;
+  // The method's own list, or the free-vs-final diff when that is longer (an abstention nulls
+  // slots without the method listing them as changes).
+  const changed = Math.max((st.changes || []).length, (st.answer_diff || []).length);
   root.append(h("div", { class: "struct-head" },
     h("strong", {}, METHOD_LABEL[st.renderer] || st.renderer),
     badge(st.family, "b-info"),
     st.version ? badge(`v${st.version}`, "b-mute") : null,
     st.structure_kind ? badge(`${st.structure_kind} structure`, "b-mute") : null,
     st.renderer === "free" ? null
+      : (st.error || !(st.goals || []).length) ? badge("no structure produced", "b-bad")
       : changed ? badge(`${changed} changed`, "b-warn")
         : badge("no change from the free reply", "b-ok"),
     st.context_unavailable ? badge("home context unavailable", "b-bad") : null));

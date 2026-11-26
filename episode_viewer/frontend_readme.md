@@ -73,7 +73,8 @@ episode_viewer/capture_screenshots.py  drives the page in headless Edge/Chrome
 - The page itself has no unit tests; `capture_screenshots.py` opens it in a real browser, clicks
   through the episodes below and fails on any console error. With the server running:
   `conda run -n ami-agents python -m episode_viewer.capture_screenshots --scenario all`
-  (`--list` shows the scenarios; the PNGs go to `episode_viewer/screenshots/`).
+  (`--list` shows the scenarios; the PNGs go to `episode_viewer/screenshots/`). The scenario
+  `walkthrough` takes the `wt_*` shots of `work/reports/walkthrough_report.md`.
 
 ## Screenshots
 

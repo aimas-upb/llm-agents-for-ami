@@ -76,6 +76,22 @@ def family_id(suite: str, option: str, version: int) -> str:
     return f"{code}-{label}{version or ''}"
 
 
+def method_of_family(family: Any) -> Optional[Tuple[str, int]]:
+    """``(option, version)`` named by a family id (``HB-TRIE2`` -> ``("iri_trie", 2)``), or
+    None for ``unknown`` or anything that is not a family id."""
+    if not isinstance(family, str):
+        return None
+    parts = family.split("-", 1)
+    if len(parts) != 2 or parts[0] not in SUITE_CODE.values():
+        return None
+    label = parts[1].rstrip("0123456789")
+    for option, text in METHOD_LABEL.items():
+        if text == label:
+            digits = parts[1][len(label):]
+            return option, int(digits) if digits else 0
+    return None
+
+
 def run_decoding(run_json: Any) -> Optional[Tuple[str, int]]:
     """``(option, version)`` a run was configured with, or None when ``run.json`` names a
     decoding value the viewer does not know.
