@@ -4,14 +4,17 @@
  *   Evaluation  the score, outcome and error type, gold against predicted, and the per-goal
  *               checks (HomeBench: gold and predicted action tokens; SimuHome: required
  *               actions and goals), whatever the suite's `.eval.json` holds
- *   Timing      seconds per step and the LLM calls with their tokens, from the record's
- *               `meter` (not part of the step views, so read from `/raw?part=record`)
+ *   Timing      a waterfall of the steps and LLM calls on one time axis (nested steps under
+ *               their parent, SVG/PNG export), then the tables, from the record's `meter` (not
+ *               part of the step views, so read from `/raw?part=record`)
  *   Raw         any stored file as JSON: the fallback for a run or an episode the step
  *               views cannot draw
  */
 
 import { episodePath, get } from "./api.js";
 import { badge, clear, details, fmtInt, fmtSec, h, heading, jsonTree, note, table, valueNode } from "./dom.js";
+import { buildWaterfall } from "./waterfall.js";
+import { renderWaterfall } from "./waterfallview.js";
 
 const CLASS_BADGE = { ok: "b-ok", wrong_value: "b-bad", wrong_timing: "b-warn", missing: "b-bad" };
 
@@ -96,19 +99,28 @@ export function renderEvaluation(view) {
 
 // -- timing --------------------------------------------------------------------------------------------
 
-/** A bar as wide as `value` is of `max`. */
-function bar(value, max) {
-  const width = max > 0 ? Math.max(1, Math.round((100 * (value || 0)) / max)) : 0;
-  return h("span", { class: "bar" }, h("span", { class: "bar-fill", style: `width:${width}%` }));
-}
-
 /** What distinguishes one meter step row from another of the same step name. */
 function stepDetail(step) {
   const keys = ["kind", "text", "route", "mode", "goals"].filter((k) => step[k] !== undefined);
   return keys.map((k) => `${k}: ${step[k]}`).join(", ");
 }
 
-/** The Timing tab, from the record's meter. */
+/** The LLM calls of a captured run as the waterfall takes them: with the measured start the
+ *  trace holds, and the intent text of the card that owns a structuring call. An uncaptured
+ *  run returns [] (its calls come from the meter, which has no start times). */
+function capturedCalls(view) {
+  const calls = [];
+  for (const step of view.steps || []) {
+    for (const call of step.llm_calls || []) calls.push({ call, owner: step.kind === "structuring" ? step.intent_text : null });
+  }
+  for (const call of view.unattached_calls || []) calls.push({ call, owner: null });
+  return calls.filter(({ call }) => typeof call.started === "number").map(({ call, owner }) => ({
+    step: call.step, seconds: call.seconds, started: call.started, model: call.model, ok: call.ok, label: call.label, owner,
+    tokens_in: (call.usage || {}).tokens_in, tokens_out: (call.usage || {}).tokens_out }));
+}
+
+/** The Timing tab, from the record's meter: a waterfall on one time axis (steps, nested steps
+ *  inside their parent, LLM calls under their step), then the tables behind it. */
 export function renderTiming(view) {
   const root = h("div", { class: "timing" });
   root.append(h("span", { class: "dim" }, "Loading the meter..."));
@@ -118,19 +130,38 @@ export function renderTiming(view) {
     if (!meter) { root.append(note("The record has no meter.", "warn")); return; }
     const steps = meter.steps || [];
     const calls = meter.calls || [];
-    const max = Math.max(0, ...steps.map((s) => s.seconds || 0));
     const sum = (key) => calls.reduce((total, c) => total + (c[key] || 0), 0);
-    // 1. Totals: wall clock, discovery, calls, tokens.
+    const captured = capturedCalls(view);
+    const measured = captured.length > 0;
+    const layout = buildWaterfall({ steps, calls: measured ? captured : calls, measured,
+      discovery: view.header.discovery_seconds, wall: view.header.wall_seconds });
+    // 1. Totals. A nested step is not added to anything: only the top-level steps sum up.
     root.append(h("div", { class: "chips" },
       badge(`wall ${fmtSec(view.header.wall_seconds)}`, "b-info"),
       badge(`discovery ${fmtSec(view.header.discovery_seconds)}`, "b-mute"),
+      badge(`top-level steps ${fmtSec(layout.topSeconds)}`, "b-info", "the sum of the steps that are not nested in another one"),
       badge(`${calls.length} LLM calls`, "b-info"),
-      badge(`${fmtSec(sum("seconds"))} in LLM calls`, "b-mute"),
+      badge(`${fmtSec(sum("seconds"))} in LLM calls`, "b-mute", "calls of concurrent intents overlap, so this can exceed the wall time"),
       badge(`${fmtInt(sum("tokens_in"))} tokens in`, "b-info"),
       badge(`${fmtInt(sum("tokens_out"))} tokens out`, "b-info")));
-    // 2. Seconds per step, then the LLM calls with their tokens.
-    root.append(heading("Seconds per step", "A step name repeats when it ran more than once (one structuring per intent)."),
-      table(["step", "detail", "seconds", ""], steps.map((s) => [h("b", {}, s.step), stepDetail(s), fmtSec(s.seconds), bar(s.seconds, max)]), "tbl-timing"));
+    // 2. The waterfall, and how its positions were obtained.
+    root.append(heading("Timeline", "Steps on one time axis, nested steps under their parent (not added to a total), LLM calls as marks under their step."));
+    root.append(note(measured
+      ? "Start times are measured: the capture records when each LLM call started, and a step starts at its first call."
+      : "This run has no capture, so the record holds durations but no start times. Top-level steps are placed one after another in the record's order; a nested step is dashed because its position is an assumption (it starts with its parent). Lengths are always the measured seconds.", measured ? "info" : "warn"));
+    const figure = renderWaterfall(layout, { title: `Timing: ${view.episode}`, filename: `${view.episode}-timing`,
+      subtitle: `${view.suite} / ${view.run} / ${view.episode}; wall ${fmtSec(view.header.wall_seconds)}; ${measured ? "measured start times (capture)" : "positions reconstructed from the order of the steps"}` });
+    root.append(figure.el);
+    if (layout.cachedSteps) {
+      root.append(note(`${layout.cachedSteps} step${layout.cachedSteps === 1 ? " was" : "s were"} replayed from the bench's step cache: it took no time in this run and is left out of the picture.`, "info"));
+    }
+    if (layout.loose.length) {
+      root.append(note(`${layout.loose.length} LLM call${layout.loose.length === 1 ? "" : "s"} could not be matched to a step row and ${layout.loose.length === 1 ? "is" : "are"} left out of the picture (see the table).`, "warn"));
+    }
+    // 3. The tables behind the picture.
+    const max = Math.max(0, ...steps.map((s) => s.seconds || 0));
+    root.append(details("Seconds per step (table)", () => table(["step", "detail", "seconds", ""],
+      steps.map((s) => [h("b", {}, s.step), stepDetail(s), fmtSec(s.seconds), bar(s.seconds, max)]), "tbl-timing")));
     root.append(heading("LLM calls (meter)"), calls.length
       ? table(["step", "model", "ok", "seconds", "tokens in", "tokens out"], calls.map((c) => [
         c.step, c.model, c.ok ? badge("ok", "b-ok") : badge("failed", "b-bad"), fmtSec(c.seconds), fmtInt(c.tokens_in), fmtInt(c.tokens_out)]), "tbl-timing")
@@ -138,6 +169,12 @@ export function renderTiming(view) {
     if (meter.summary) root.append(details("Meter summary per step (JSON)", () => jsonTree(meter.summary, 2)));
   }).catch((error) => { clear(root); root.append(note(`The meter could not be loaded: ${error.message}`, "bad")); });
   return root;
+}
+
+/** A bar as wide as `value` is of `max`. */
+function bar(value, max) {
+  const width = max > 0 ? Math.max(1, Math.round((100 * (value || 0)) / max)) : 0;
+  return h("span", { class: "bar" }, h("span", { class: "bar-fill", style: `width:${width}%` }));
 }
 
 // -- raw -----------------------------------------------------------------------------------------------

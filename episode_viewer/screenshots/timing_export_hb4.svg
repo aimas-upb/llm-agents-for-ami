@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" class="gv-svg gv-export" width="1034" height="456" viewBox="0 0 1034 456"><style>
+.gv-svg{font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif;font-size:11px;}
+.gv-svg .gv-cluster{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:5 4;}
+.gv-svg .gv-cluster.gv-sent{fill:#eff6ff;stroke:#3b82f6;stroke-dasharray:none;}
+.gv-svg .gv-cluster.gv-dim{opacity:.4;}
+.gv-svg .gv-shape{stroke-width:1.4;}
+.gv-svg .gv-node{cursor:pointer;}
+.gv-svg .gv-node text{fill:#111827;pointer-events:none;}
+.gv-svg .gv-node .gv-sub{fill:#4b5563;font-size:9.5px;}
+.gv-svg .gv-k-home text,.gv-svg .gv-k-room text,.gv-svg .gv-k-branch text,.gv-svg .gv-k-intent text{font-weight:700;}
+.gv-svg .gv-flow .gv-shape{fill:#fff;stroke:#64748b;}
+.gv-svg .gv-flow .gv-t1{font-size:11.5px;font-weight:600;}
+.gv-svg .gv-k-branch .gv-shape{fill:#f1f5f9;stroke:#94a3b8;}
+.gv-svg .gv-pn.gv-o-fail .gv-shape{stroke:#b91c1c;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-impossible .gv-shape{stroke:#6d28d9;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-warn .gv-shape{stroke:#b45309;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-planned .gv-shape,.gv-svg .gv-pl.gv-o-planned .gv-shape,.gv-svg .gv-pl.gv-o-skipped .gv-shape{stroke-dasharray:4 3;}
+
+.gv-svg .gv-node.gv-dim{opacity:.26;}
+.gv-svg .gv-node.gv-used .gv-shape{stroke:#dc2626;stroke-width:3;}
+.gv-svg .gv-node.gv-sel .gv-shape{stroke:#111827;stroke-width:3.2;}
+.gv-svg .gv-tag rect{fill:#dc2626;}
+.gv-svg .gv-tag text{fill:#fff;font-size:9px;font-weight:700;}
+.gv-svg .gv-path{fill:none;stroke:#64748b;stroke-width:1.3;}
+.gv-svg .gv-e.gv-dim{opacity:.12;}
+.gv-svg .gv-e[data-label="affects variable"] .gv-path,.gv-svg .gv-e[data-label="observed by"] .gv-path{opacity:.4;stroke-width:.9;}
+.gv-svg .gv-e.gv-hot{opacity:1;}
+.gv-svg .gv-e.gv-hot .gv-path{stroke-width:2.6;opacity:1;}
+.gv-svg .gv-e.gv-hidden{display:none;}
+.gv-svg .gv-elabel{font-size:8.5px;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;}
+.gv-svg.gv-far .gv-elabel{display:none;}
+.gv-svg.gv-mid .gv-rail-label{display:none;}
+.gv-svg .gv-e.gv-dim .gv-elabel{display:none;}
+.gv-svg .gv-title{font-size:15px;font-weight:700;fill:#111827;}
+.gv-svg .gv-subtitle{font-size:11.5px;fill:#4b5563;}
+.gv-svg .gv-legend text{font-size:10.5px;fill:#1f2937;}
+.gv-svg .gv-k-home .gv-shape{fill:#e5e7eb;stroke:#374151;}
+.gv-svg .gv-k-room .gv-shape{fill:#dbeafe;stroke:#1d4ed8;}
+.gv-svg .gv-k-device .gv-shape{fill:#cffafe;stroke:#0e7490;}
+.gv-svg .gv-k-action .gv-shape{fill:#ffedd5;stroke:#c2410c;}
+.gv-svg .gv-k-property .gv-shape{fill:#f3e8ff;stroke:#7e22ce;}
+.gv-svg .gv-k-environment .gv-shape{fill:#dcfce7;stroke:#15803d;}
+.gv-svg .gv-k-variable .gv-shape{fill:#fce7f3;stroke:#be185d;}
+.gv-svg .gv-k-intent .gv-shape{fill:#e5e7eb;stroke:#374151;}
+.gv-svg .gv-k-goal .gv-shape{fill:#dbeafe;stroke:#1d4ed8;}
+.gv-svg .gv-k-guard .gv-shape{fill:#fef9c3;stroke:#a16207;}
+.gv-svg .gv-pl.gv-o-ok .gv-shape{fill:#dcfce7;stroke:#15803d;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-warn .gv-shape{fill:#fef3c7;stroke:#b45309;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-fail .gv-shape{fill:#fee2e2;stroke:#b91c1c;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-impossible .gv-shape{fill:#ede9fe;stroke:#6d28d9;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-planned .gv-shape{fill:#f1f5f9;stroke:#475569;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-skipped .gv-shape{fill:#f1f5f9;stroke:#64748b;stroke-width:1.8;}
+.gv-svg .gv-e[data-label="contains"] .gv-path{stroke:#64748b;}.gv-svg .gv-e[data-label="contains"] .gv-elabel{fill:#64748b;}
+.gv-svg .gv-e[data-label="has action"] .gv-path{stroke:#c2410c;}.gv-svg .gv-e[data-label="has action"] .gv-elabel{fill:#c2410c;}
+.gv-svg .gv-e[data-label="has property"] .gv-path{stroke:#7e22ce;}.gv-svg .gv-e[data-label="has property"] .gv-elabel{fill:#7e22ce;}
+.gv-svg .gv-e[data-label="has environment"] .gv-path{stroke:#15803d;}.gv-svg .gv-e[data-label="has environment"] .gv-elabel{fill:#15803d;}
+.gv-svg .gv-e[data-label="has variable"] .gv-path{stroke:#15803d;}.gv-svg .gv-e[data-label="has variable"] .gv-elabel{fill:#15803d;}
+.gv-svg .gv-e[data-label="acts upon"] .gv-path{stroke:#7e22ce;stroke-dasharray:4 3;}.gv-svg .gv-e[data-label="acts upon"] .gv-elabel{fill:#7e22ce;}
+.gv-svg .gv-e[data-label="affects variable"] .gv-path{stroke:#be185d;stroke-dasharray:5 3;}.gv-svg .gv-e[data-label="affects variable"] .gv-elabel{fill:#be185d;}
+.gv-svg .gv-e[data-label="observed by"] .gv-path{stroke:#0e7490;stroke-dasharray:5 3;}.gv-svg .gv-e[data-label="observed by"] .gv-elabel{fill:#0e7490;}
+.gv-svg .gv-e[data-label="guard"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="guard"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="trigger"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="trigger"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="scope"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="scope"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="recurrence"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="recurrence"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="termination"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="termination"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="filter"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="filter"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="plan"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="plan"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="then"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="then"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="after_goal"] .gv-path{stroke:#1d4ed8;stroke-dasharray:6 3;}.gv-svg .gv-e[data-label="after_goal"] .gv-elabel{fill:#1d4ed8;}
+.gv-svg .gv-e[data-label="with_goal"] .gv-path{stroke:#1d4ed8;stroke-dasharray:2 3;}.gv-svg .gv-e[data-label="with_goal"] .gv-elabel{fill:#1d4ed8;}
+.gv-svg .gv-e[data-label="intent"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="intent"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="context"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="context"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="goals"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="goals"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="actions"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="actions"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="result"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="result"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-flow.gv-node.gv-sel .gv-shape{stroke:#111827;stroke-width:3.2;}
+</style><rect width="1034" height="456" fill="#ffffff"/><text x="24" y="26" class="gv-title">Timing: hb4_mixed_seed_383</text><text x="24" y="45" class="gv-subtitle">homebench / rerun.homebench.ecai.M3.pv-trie-v2 / hb4_mixed_seed_383; wall 77.1 s; measured start times (capture)</text><g transform="translate(24,60)"><g class="tw-content"><g><line x1="250" y1="22" x2="250" y2="336" stroke="#e2e8f0" stroke-width="1"/><text x="250" y="14" text-anchor="middle" font-size="10" fill="#6b7280">0 s</text><line x1="340.82907532982955" y1="22" x2="340.82907532982955" y2="336" stroke="#e2e8f0" stroke-width="1"/><text x="340.82907532982955" y="14" text-anchor="middle" font-size="10" fill="#6b7280">10 s</text><line x1="431.6581506596591" y1="22" x2="431.6581506596591" y2="336" stroke="#e2e8f0" stroke-width="1"/><text x="431.6581506596591" y="14" text-anchor="middle" font-size="10" fill="#6b7280">20 s</text><line x1="522.4872259894886" y1="22" x2="522.4872259894886" y2="336" stroke="#e2e8f0" stroke-width="1"/><text x="522.4872259894886" y="14" text-anchor="middle" font-size="10" fill="#6b7280">30 s</text><line x1="613.3163013193182" y1="22" x2="613.3163013193182" y2="336" stroke="#e2e8f0" stroke-width="1"/><text x="613.3163013193182" y="14" text-anchor="middle" font-size="10" fill="#6b7280">40 s</text><line x1="704.1453766491477" y1="22" x2="704.1453766491477" y2="336" stroke="#e2e8f0" stroke-width="1"/><text x="704.1453766491477" y="14" text-anchor="middle" font-size="10" fill="#6b7280">50 s</text><line x1="794.9744519789772" y1="22" x2="794.9744519789772" y2="336" stroke="#e2e8f0" stroke-width="1"/><text x="794.9744519789772" y="14" text-anchor="middle" font-size="10" fill="#6b7280">60 s</text><line x1="885.8035273088068" y1="22" x2="885.8035273088068" y2="336" stroke="#e2e8f0" stroke-width="1"/><text x="885.8035273088068" y="14" text-anchor="middle" font-size="10" fill="#6b7280">70 s</text></g><g><rect x="0" y="26" width="986" height="20" fill="#f8fafc"/><text x="8" y="40" fill="#111827" font-size="11.5" font-weight="700">discovery<tspan fill="#6b7280" font-weight="400" font-size="10">  exploring the home before the pip…</tspan><title>discovery (exploring the home before the pipeline)
+0.56 s from 0.00 s
+kind: other
+start measured (first LLM call of the capture)</title></text><rect class="tw-bar tw-measured" x="250" y="29" width="5.057724413849599" height="13" rx="2" fill="#f1f5f9" stroke="#64748b" stroke-width="1.4"><title>discovery (exploring the home before the pipeline)
+0.56 s from 0.00 s
+kind: other
+start measured (first LLM call of the capture)</title></rect><text x="259.0577244138496" y="39.5" font-size="10.5" fill="#374151" text-anchor="start">0.56 s</text><text x="8" y="60" fill="#111827" font-size="11.5" font-weight="700">segmentation<tspan fill="#6b7280" font-weight="400" font-size="10"></tspan><title>segmentation
+13.6 s from 1.27 s
+kind: segmentation
+start measured (first LLM call of the capture)
+1 LLM call</title></text><rect class="tw-bar tw-measured" x="261.53529256688836" y="49" width="123.27520474852106" height="13" rx="2" fill="#e0e7ff" stroke="#4338ca" stroke-width="1.4"><title>segmentation
+13.6 s from 1.27 s
+kind: segmentation
+start measured (first LLM call of the capture)
+1 LLM call</title></rect><text x="380.8104973154094" y="59.5" font-size="10.5" fill="#374151" text-anchor="end">13.6 s</text><rect class="tw-call" x="261.53529256688836" y="63" width="123.27322103764465" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: qwen3-8b-16k (segmentation)
+13.6 s from 1.27 s
+tokens in 4280, out 571</title></rect><rect x="0" y="77" width="986" height="20" fill="#f8fafc"/><text x="8" y="91" fill="#111827" font-size="11.5" font-weight="700">structuring<tspan fill="#6b7280" font-weight="400" font-size="10"></tspan><title>structuring
+53.3 s from 15.20 s
+kind: structuring
+start measured (first LLM call of the capture)</title></text><rect class="tw-bar tw-measured" x="388.09652613147284" y="80" width="484.04271777467613" height="13" rx="2" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"><title>structuring
+53.3 s from 15.20 s
+kind: structuring
+start measured (first LLM call of the capture)</title></rect><text x="868.139243906149" y="90.5" font-size="10.5" fill="#374151" text-anchor="end">53.3 s</text><text x="24" y="111" fill="#111827" font-size="11.5" font-weight="400">structuring.intent<tspan fill="#6b7280" font-weight="400" font-size="10">  Turn on the air purifiers in the …</tspan><title>structuring.intent (kind: goal, text: Turn on the air purifiers in the garage)
+18.2 s from 15.50 s
+kind: structuring
+start measured (first LLM call of the capture)
+3 LLM calls</title></text><rect class="tw-bar tw-measured" x="390.8123154838347" y="100" width="165.4191527173674" height="13" rx="2" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"><title>structuring.intent (kind: goal, text: Turn on the air purifiers in the garage)
+18.2 s from 15.50 s
+kind: structuring
+start measured (first LLM call of the capture)
+3 LLM calls</title></rect><text x="552.2314682012021" y="110.5" font-size="10.5" fill="#374151" text-anchor="end">18.2 s</text><rect class="tw-call" x="390.8123154838347" y="114" width="94.96179825733678" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: free first reply)
+10.5 s from 15.50 s
+tokens in 3774, out 474</title></rect><rect class="tw-call" x="485.7741137411715" y="114" width="50.41921971558838" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+5.55 s from 25.96 s
+tokens in 4135, out 1</title></rect><rect class="tw-call" x="536.202416364293" y="114" width="17.321104665398494" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+1.91 s from 31.51 s
+tokens in 4136, out 122</title></rect><rect x="0" y="128" width="986" height="31" fill="#f8fafc"/><text x="24" y="142" fill="#111827" font-size="11.5" font-weight="400">structuring.intent<tspan fill="#6b7280" font-weight="400" font-size="10">  Set the humidifier in the dining …</tspan><title>structuring.intent (kind: goal, text: Set the humidifier in the dining room to sleep mode)
+29.5 s from 15.20 s
+kind: structuring
+start measured (first LLM call of the capture)
+5 LLM calls</title></text><rect class="tw-bar tw-measured" x="388.09652613147284" y="131" width="267.51434228787156" height="13" rx="2" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"><title>structuring.intent (kind: goal, text: Set the humidifier in the dining room to sleep mode)
+29.5 s from 15.20 s
+kind: structuring
+start measured (first LLM call of the capture)
+5 LLM calls</title></rect><text x="651.6108684193443" y="141.5" font-size="10.5" fill="#374151" text-anchor="end">29.5 s</text><rect class="tw-call" x="388.09652613147284" y="145" width="145.3446863427932" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: free first reply)
+16.0 s from 15.20 s
+tokens in 3510, out 453</title></rect><rect class="tw-call" x="533.4502953817992" y="145" width="4.950184605475711" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+0.55 s from 31.21 s
+tokens in 3839, out 1</title></rect><rect class="tw-call" x="538.4004799872747" y="145" width="30.927300149806957" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+3.40 s from 31.75 s
+tokens in 3840, out 134</title></rect><rect class="tw-call" x="569.3368630446148" y="145" width="57.37672688585332" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+6.32 s from 35.16 s
+tokens in 3852, out 1</title></rect><rect class="tw-call" x="626.7135899304681" y="145" width="25.61379924301193" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+2.82 s from 41.48 s
+tokens in 3853, out 121</title></rect><text x="24" y="173" fill="#111827" font-size="11.5" font-weight="400">structuring.intent<tspan fill="#6b7280" font-weight="400" font-size="10">  Adjust the brightness of the ligh…</tspan><title>structuring.intent (kind: goal, text: Adjust the brightness of the light in the foyer to 50)
+22.0 s from 44.63 s
+kind: structuring
+start measured (first LLM call of the capture)
+7 LLM calls</title></text><rect class="tw-bar tw-measured" x="655.3883290120953" y="162" width="199.81259665145956" height="13" rx="2" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"><title>structuring.intent (kind: goal, text: Adjust the brightness of the light in the foyer to 50)
+22.0 s from 44.63 s
+kind: structuring
+start measured (first LLM call of the capture)
+7 LLM calls</title></rect><text x="851.2009256635548" y="172.5" font-size="10.5" fill="#374151" text-anchor="end">22.0 s</text><rect class="tw-call" x="655.3883290120953" y="176" width="60.72831976552403" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: free first reply)
+6.69 s from 44.63 s
+tokens in 3331, out 503</title></rect><rect class="tw-call" x="716.1257316851522" y="176" width="28.892728862418775" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+3.18 s from 51.32 s
+tokens in 3703, out 1</title></rect><rect class="tw-call" x="745.0184605475711" y="176" width="25.677379595742813" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+2.83 s from 54.50 s
+tokens in 3704, out 134</title></rect><rect class="tw-call" x="770.7049230508468" y="176" width="13.22471336802318" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+1.46 s from 57.33 s
+tokens in 3747, out 1</title></rect><rect class="tw-call" x="783.92963641887" y="176" width="25.522970167682104" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+2.81 s from 58.78 s
+tokens in 3748, out 117</title></rect><rect class="tw-call" x="809.4526065865521" y="176" width="22.88892698311704" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+2.52 s from 61.59 s
+tokens in 3772, out 1</title></rect><rect class="tw-call" x="832.3415335696692" y="176" width="19.791655514369857" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+2.18 s from 64.11 s
+tokens in 3773, out 64</title></rect><rect x="0" y="190" width="986" height="31" fill="#f8fafc"/><text x="24" y="204" fill="#111827" font-size="11.5" font-weight="400">structuring.intent<tspan fill="#6b7280" font-weight="400" font-size="10">  Change the air conditioner in the…</tspan><title>structuring.intent (kind: goal, text: Change the air conditioner in the master bedroom to auto swing mode)
+34.7 s from 33.72 s
+kind: structuring
+start measured (first LLM call of the capture)
+10 LLM calls</title></text><rect class="tw-bar tw-measured" x="556.2847249197182" y="193" width="315.3289628807956" height="13" rx="2" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4"><title>structuring.intent (kind: goal, text: Change the air conditioner in the master bedroom to auto swing mode)
+34.7 s from 33.72 s
+kind: structuring
+start measured (first LLM call of the capture)
+10 LLM calls</title></rect><text x="867.6136878005138" y="203.5" font-size="10.5" fill="#374151" text-anchor="end">34.7 s</text><rect class="tw-call" x="556.2847249197182" y="207" width="66.99552596328228" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: free first reply)
+7.38 s from 33.72 s
+tokens in 7915, out 420</title></rect><rect class="tw-call" x="623.2802508830005" y="207" width="13.351874073484941" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+1.47 s from 41.10 s
+tokens in 8206, out 1</title></rect><rect class="tw-call" x="636.6321249564853" y="207" width="25.61379924301193" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+2.82 s from 42.57 s
+tokens in 8208, out 1</title></rect><rect class="tw-call" x="662.2550071070303" y="207" width="79.35736311567207" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+8.74 s from 45.39 s
+tokens in 8209, out 147</title></rect><rect class="tw-call" x="741.6123702227023" y="207" width="13.469951871413722" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+1.48 s from 54.13 s
+tokens in 8250, out 1</title></rect><rect class="tw-call" x="755.0823220941161" y="207" width="25.677379595742813" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+2.83 s from 55.61 s
+tokens in 8253, out 1</title></rect><rect class="tw-call" x="780.759701689859" y="207" width="13.233796275556164" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+1.46 s from 58.44 s
+tokens in 8255, out 1</title></rect><rect class="tw-call" x="794.0025808729481" y="207" width="34.7966187588577" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+3.83 s from 59.89 s
+tokens in 8256, out 88</title></rect><rect class="tw-call" x="828.7991996318058" y="207" width="13.642527114540398" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+1.50 s from 63.72 s
+tokens in 8280, out 1</title></rect><rect class="tw-call" x="842.4417267463461" y="207" width="26.41309510591443" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: ds-r1-7b-16k (trie: decoding step)
+2.91 s from 65.23 s
+tokens in 8281, out 63</title></rect><text x="8" y="235" fill="#111827" font-size="11.5" font-weight="700">planning<tspan fill="#6b7280" font-weight="400" font-size="10">  route: explicit, goals: 4</tspan><title>planning (route: explicit, goals: 4)
+0.18 s from 68.50 s
+kind: planning
+start from the order of the steps</title></text><rect class="tw-bar tw-order" x="872.139243906149" y="224" width="1.6332848011525203" height="13" rx="2" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.4"><title>planning (route: explicit, goals: 4)
+0.18 s from 68.50 s
+kind: planning
+start from the order of the steps</title></rect><text x="877.7725287073015" y="234.5" font-size="10.5" fill="#374151" text-anchor="start">0.18 s</text><rect x="0" y="241" width="986" height="20" fill="#f8fafc"/><text x="8" y="255" fill="#111827" font-size="11.5" font-weight="700">guarding<tspan fill="#6b7280" font-weight="400" font-size="10">  kind: condition_guard, goals: 4</tspan><title>guarding (kind: condition_guard, goals: 4)
+&lt;0.01 s from 68.68 s
+kind: planning
+start from the order of the steps</title></text><rect class="tw-bar tw-order" x="873.7725287073015" y="244" width="1.5" height="13" rx="2" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.4"><title>guarding (kind: condition_guard, goals: 4)
+&lt;0.01 s from 68.68 s
+kind: planning
+start from the order of the steps</title></rect><text x="879.2725287073015" y="254.5" font-size="10.5" fill="#374151" text-anchor="start">&lt;0.01 s</text><text x="8" y="275" fill="#111827" font-size="11.5" font-weight="700">guarding<tspan fill="#6b7280" font-weight="400" font-size="10">  kind: power_on_guard, goals: 4</tspan><title>guarding (kind: power_on_guard, goals: 4)
+&lt;0.01 s from 68.68 s
+kind: planning
+start from the order of the steps</title></text><rect class="tw-bar tw-order" x="873.7726095426219" y="264" width="1.5" height="13" rx="2" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.4"><title>guarding (kind: power_on_guard, goals: 4)
+&lt;0.01 s from 68.68 s
+kind: planning
+start from the order of the steps</title></rect><text x="879.2726095426219" y="274.5" font-size="10.5" fill="#374151" text-anchor="start">&lt;0.01 s</text><rect x="0" y="281" width="986" height="20" fill="#f8fafc"/><text x="8" y="295" fill="#111827" font-size="11.5" font-weight="700">execution<tspan fill="#6b7280" font-weight="400" font-size="10">  mode: immediate</tspan><title>execution (mode: immediate)
+0.47 s from 68.68 s
+kind: execution
+start from the order of the steps</title></text><rect class="tw-bar tw-order" x="873.7740691674603" y="284" width="4.229225184316776" height="13" rx="2" fill="#dcfce7" stroke="#15803d" stroke-width="1.4"><title>execution (mode: immediate)
+0.47 s from 68.68 s
+kind: execution
+start from the order of the steps</title></rect><text x="882.0032943517771" y="294.5" font-size="10.5" fill="#374151" text-anchor="start">0.47 s</text><text x="8" y="315" fill="#111827" font-size="11.5" font-weight="700">response<tspan fill="#6b7280" font-weight="400" font-size="10"></tspan><title>response
+7.50 s from 69.05 s
+kind: reply
+start measured (first LLM call of the capture)
+1 LLM call</title></text><rect class="tw-bar tw-measured" x="877.183848060006" y="304" width="68.15777481016195" height="13" rx="2" fill="#fce7f3" stroke="#be185d" stroke-width="1.4"><title>response
+7.50 s from 69.05 s
+kind: reply
+start measured (first LLM call of the capture)
+1 LLM call</title></rect><text x="941.341622870168" y="314.5" font-size="10.5" fill="#374151" text-anchor="end">7.50 s</text><rect class="tw-call" x="877.183848060006" y="318" width="68.15813812750409" height="9" fill="#475569" stroke="#ffffff" stroke-width="0.6"><title>LLM call: qwen2.5-coder-7b-16k (plan summary)
+7.50 s from 69.05 s
+tokens in 854, out 49</title></rect></g></g></g><g class="gv-legend" transform="translate(24,408)"><g transform="translate(0,0)"><rect width="20" height="12" rx="2" fill="#f1f5f9" stroke="#64748b" stroke-width="1.4" opacity="1"/><text x="26" y="10">other</text></g><g transform="translate(70,0)"><rect width="20" height="12" rx="2" fill="#e0e7ff" stroke="#4338ca" stroke-width="1.4" opacity="1"/><text x="26" y="10">segmentation</text></g><g transform="translate(182,0)"><rect width="20" height="12" rx="2" fill="#ffedd5" stroke="#c2410c" stroke-width="1.4" opacity="1"/><text x="26" y="10">structuring</text></g><g transform="translate(288,0)"><rect width="20" height="12" rx="2" fill="#f3e8ff" stroke="#7e22ce" stroke-width="1.4" opacity="1"/><text x="26" y="10">planning</text></g><g transform="translate(376,0)"><rect width="20" height="12" rx="2" fill="#dcfce7" stroke="#15803d" stroke-width="1.4" opacity="1"/><text x="26" y="10">execution</text></g><g transform="translate(470,0)"><rect width="20" height="12" rx="2" fill="#fce7f3" stroke="#be185d" stroke-width="1.4" opacity="1"/><text x="26" y="10">reply</text></g><g transform="translate(540,0)"><rect width="20" height="12" rx="2" fill="#475569" stroke="#1e293b" stroke-width="1.4" opacity="1"/><text x="26" y="10">LLM call</text></g></g></svg>

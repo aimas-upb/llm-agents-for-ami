@@ -458,9 +458,11 @@ def scenario_graph_export(s: Shots) -> None:
 
 def scenario_graph_disagree(s: Shots) -> None:
     """The disagreement banner. No real episode disagrees (the scope check agrees everywhere), so
-    this SIMULATES one: the graph response is rewritten in the page before it is asked for."""
+    this SIMULATES one: the graph response is rewritten in the page before it is asked for. The Home
+    tab asks for the context graph as soon as it opens (for the rooms it opens by default), so the
+    page starts on the Steps tab, which does not, and the Home tab is opened after the rewrite."""
     b = s.browser
-    s.open(f"{GRAPH_HB1}?tab=home", ready=".home .chips")
+    s.open(GRAPH_HB1)
     b.evaluate("""(() => { const real = window.fetch.bind(window);
       window.fetch = async (url, ...rest) => { const r = await real(url, ...rest);
         if (!String(url).includes('/graph?')) return r;
@@ -468,6 +470,8 @@ def scenario_graph_disagree(s: Shots) -> None:
         i.source = 'recorded_scope'; i.agreement = {status: 'disagree', cause: 'simulated for this screenshot',
           fields: {matched_rooms: {recorded: ['homeont:Foyer'], recomputed: ['homeont:Foyer', 'homeont:Garage']}}};
         return new Response(JSON.stringify(data), {status: 200, headers: {'Content-Type': 'application/json'}}); }; })()""")
+    b.click(".tab[data-tab=home]")
+    b.wait_for("document.querySelector('.home .mini-tab[data-tab=graph]')")
     b.click(".home .mini-tab[data-tab=graph]")
     b.wait_for("document.querySelector('.gv-banner')")
     time.sleep(0.5)
@@ -603,6 +607,184 @@ def scenario_flow_export(s: Shots) -> None:
     export_and_check(s, "flow_export_plan_multigoal", "article.kind-planning .gv", 7)
 
 
+# -- the readability fixes (changed slots first, trie candidates, waterfall, Home defaults, colours) ----------------
+
+# A trie episode with interventions (4 of its 15 slots change, branching steps in the trace), then the
+# Timing tab of the 4-intent captured run (measured start times), of an uncaptured run with a nested
+# plan, and of a SimuHome run.
+SLOTS_TRIE = "homebench/rerun.homebench.ecai.M1-4B.pv-trie-v2/hb1_infeasible_seed_3034"
+TIMING_MEASURED = f"{FLOW_MULTI_INTENT}?tab=timing"
+TIMING_ORDER = f"{FLOW_MULTI_GOAL}?tab=timing"
+TIMING_SIMUHOME = f"{GRAPH_SIMUHOME}?tab=timing"
+TIMING_READY = ".timing .tw .tw-bar"
+VISIBLE_ROWS = "[...document.querySelector({sel}).querySelectorAll('tbody tr')].filter(r => r.offsetParent).length"
+
+
+def expect(condition: Any, message: str) -> None:
+    """Fail the scenario with ``message`` unless ``condition`` holds."""
+    if not condition:
+        raise RuntimeError(message)
+
+
+def visible_rows(s: Shots, table: str) -> int:
+    """How many body rows of the first ``table`` (a selector) are displayed."""
+    return int(s.browser.evaluate(VISIBLE_ROWS.format(sel=json.dumps(table))))
+
+
+def scenario_slots(s: Shots) -> None:
+    """Free vs constrained: the changed slots first, the rest behind a 'show all' toggle."""
+    b = s.browser
+    s.open(SLOTS_TRIE)
+    rows = b.evaluate("""(() => { const t = document.querySelector('.tbl-goal'); const all = [...t.querySelectorAll('tbody tr')];
+      const changed = all.filter(r => r.classList.contains('row-changed')).length;
+      return {total: all.length, changed, visible: all.filter(r => r.offsetParent).length,
+              changedFirst: all.slice(0, changed).every(r => r.classList.contains('row-changed')),
+              button: document.querySelector('.slot-toggle').textContent}; })()""")
+    expect(rows["total"] == 15 and rows["changed"] > 0 and rows["visible"] == rows["changed"] and rows["changedFirst"],
+           f"the goal table looks wrong: {rows}")
+    expect(rows["button"].startswith("Show all 15 slots"), f"unexpected toggle label {rows['button']!r}")
+    s.shot("slots_changed_first", ".kind-structuring .struct", max_height=900)
+    # The toggle shows all 15 rows, a second click goes back to the changed ones.
+    b.click(".slot-toggle")
+    expect(visible_rows(s, ".tbl-goal") == 15, "'show all' did not show 15 rows")
+    s.shot("slots_show_all", ".kind-structuring .struct", max_height=1200)
+    b.click(".slot-toggle")
+    expect(visible_rows(s, ".tbl-goal") == rows["changed"], "the toggle did not hide the unchanged rows again")
+    # GENRE keeps the same behaviour.
+    s.open(f"homebench/{GENRE_RUN}/{EPISODE}")
+    expect(b.evaluate("Boolean(document.querySelector('.slot-toggle'))"), "no toggle on the GENRE episode")
+
+
+def scenario_trie_candidates(s: Shots) -> None:
+    """The trie trace: the top 5 candidates with probability bars, 'show all' for 20, readable tokens."""
+    b = s.browser
+    s.open(SLOTS_TRIE)
+    s.open_event_rows(["invalid", "close", "forced"])
+    b.wait_for("document.querySelector('.tbl-top')")
+    info = b.evaluate("""(() => { const t = document.querySelector('.tbl-top'); const rows = [...t.querySelectorAll('tbody tr')];
+      return {total: rows.length, visible: rows.filter(r => r.offsetParent).length, bars: t.querySelectorAll('.pbar-fill').length,
+              tokens: [...document.querySelectorAll('.tok')].map(x => x.textContent),
+              mismatch: [...document.querySelectorAll('.tok')].filter(x => { const raw = JSON.parse(x.title);
+                return raw !== '' && [...raw].every(c => c.charCodeAt(0) > 32 && c.charCodeAt(0) !== 127) && x.textContent !== raw; })
+                .map(x => x.textContent)}; })()""")
+    # 5 rows, or 6 when the token taken ranks below the fifth (it is always shown).
+    expect(info["total"] == 20 and info["visible"] in (5, 6) and info["bars"] == 20, f"the candidate table looks wrong: {info}")
+    # A token with no whitespace is drawn exactly as the model wrote it: a real `\",` token keeps its
+    # backslash, a `",` token must not gain one.
+    expect(not info["mismatch"], f"tokens drawn differently from their text: {info['mismatch']}")
+    s.shot("trie_candidates_top5", ".kind-structuring .timeline", max_height=1500)
+    b.click(".tbl-top + .slot-toggle")
+    expect(visible_rows(s, ".tbl-top") == 20, "'show all 20' did not open 20 rows")
+    s.shot("trie_candidates_all20", ".tbl-top", max_height=900)
+    # A token with a quote is drawn as written (`",`), not as the escaped `\",`.
+    quote = b.evaluate("[...document.querySelectorAll('.tbl-top .tok')].map(x => x.textContent).find(t => t.includes('\"')) || null")
+    expect(quote is not None and "\\" not in quote, f"no quote token drawn without escaping: {quote!r}")
+
+
+def timing_checks(s: Shots, name: str, route: str, measured: bool) -> Dict[str, Any]:
+    """Open a Timing tab and check the waterfall: nested rows present, never summed, calls drawn."""
+    s.open(route, ready=TIMING_READY)
+    info = s.browser.evaluate("""(() => { const bars = [...document.querySelectorAll('.tw-bar')];
+      const chip = [...document.querySelectorAll('.timing .chips .badge')].map(x => x.textContent);
+      const num = (t) => parseFloat((chip.find(x => x.startsWith(t)) || '').replace(/[^0-9.]/g, ''));
+      return {rows: bars.length, assumed: document.querySelectorAll('.tw-assumed').length, calls: document.querySelectorAll('.tw-call').length,
+              top: num('top-level'), wall: num('wall'), nested: document.querySelector('.tw-svg').textContent.includes('structuring.intent')}; })()""")
+    expect(info["rows"] >= 5 and info["calls"] >= 1 and info["nested"], f"{name}: the waterfall looks wrong: {info}")
+    # No double counting: the top-level steps never add up to more than the wall time (plus a rounding margin).
+    expect(info["top"] <= info["wall"] + 0.5,
+           f"{name}: top-level steps {info['top']} s exceed the wall time {info['wall']} s (nested steps counted twice?)")
+    expect(not measured or info["assumed"] == 0, f"{name}: a captured run must have no assumed positions ({info})")
+    return info
+
+
+def export_timing(s: Shots, name: str, route: str) -> None:
+    """Export the waterfall as SVG and PNG through the shared composer; open the SVG on its own."""
+    import base64
+    import xml.etree.ElementTree as ET
+    b = s.browser
+    s.open(route, ready=TIMING_READY)
+    rows = b.evaluate("document.querySelectorAll('.tw-bar').length")
+    svg_text = b.evaluate("document.querySelector('.tw').graphApi.exportSvg()")
+    png_b64 = b.evaluate("""document.querySelector('.tw').graphApi.exportPng().then(blob => new Promise(done => {
+      const reader = new FileReader(); reader.onload = () => done(reader.result.split(',')[1]); reader.readAsDataURL(blob); }))""")
+    svg_path, png_path = s.out / f"{name}.svg", s.out / f"{name}.png"
+    svg_path.parent.mkdir(parents=True, exist_ok=True)
+    svg_path.write_text(svg_text, encoding="utf-8")
+    png_path.write_bytes(base64.b64decode(png_b64))
+    root = ET.fromstring(svg_text.split("?>", 1)[1])
+    bars = len([e for e in root.iter() if "tw-bar" in (e.get("class") or "").split()])
+    has_style = any(e.tag.endswith("style") for e in root.iter())
+    expect(bars == rows and has_style and png_path.read_bytes().startswith(b"\x89PNG"),
+           f"{name}: export looks wrong ({bars} bars of {rows}, style {has_style})")
+    log.info("exported %s (%d bars) and %s", svg_path.name, bars, png_path.name)
+    b.navigate(svg_path.as_uri())
+    b.wait_for(f"document.documentElement.tagName === 'svg' && document.querySelectorAll('.tw-bar').length === {rows}")
+    s.shot(f"{name}_opened")
+
+
+def scenario_timing(s: Shots) -> None:
+    """The waterfall on a captured 4-intent run (measured), an uncaptured one (assumed) and SimuHome."""
+    measured = timing_checks(s, "captured hb4", TIMING_MEASURED, True)
+    expect(measured["calls"] == 27, f"the hb4 capture has 27 calls, the waterfall drew {measured['calls']}")
+    s.shot("timing_waterfall_measured", ".tw", max_height=900)
+    s.shot("timing_tab_measured", ".tab-panel", max_height=2000)
+    order = timing_checks(s, "uncaptured hb3", TIMING_ORDER, False)
+    expect(order["assumed"] >= 1, "an uncaptured run should show dashed (assumed) nested rows")
+    s.shot("timing_waterfall_order", ".tw", max_height=900)
+    timing_checks(s, "simuhome", TIMING_SIMUHOME, False)
+    s.shot("timing_waterfall_simuhome", ".tw", max_height=900)
+
+
+def scenario_timing_export(s: Shots) -> None:
+    """SVG and PNG export of the waterfall, measured and reconstructed; both open on their own."""
+    export_timing(s, "timing_export_hb4", TIMING_MEASURED)
+    export_timing(s, "timing_export_hb3", TIMING_ORDER)
+
+
+def scenario_home_rooms(s: Shots) -> None:
+    """The Home tab opens the changed rooms and the rooms in the request's context, no others."""
+    b = s.browser
+    # 1. Two rooms in the context (living room, balcony), both with a change: 2 of 12 open.
+    s.open(f"{FLOW_MULTI_GOAL}?tab=home", ready=".home .chips")
+    b.click(".home .mini-tab[data-tab=initial]")
+    b.wait_for("document.querySelector('.home .room')")
+    info = b.evaluate("""(() => ({rooms: document.querySelectorAll('.home .room').length,
+      open: [...document.querySelectorAll('.home .room[open] .room-head b')].map(x => x.textContent),
+      tagged: [...document.querySelectorAll('.home .room-head')].filter(x => x.textContent.includes('in request context')).length}))()""")
+    expect(info["rooms"] == 12 and sorted(info["open"]) == ["balcony", "living_room"] and info["tagged"] == 2,
+           f"unexpected open rooms: {info}")
+    s.shot("home_open_rooms_hb3", ".tab-panel", max_height=1500)
+    # 2. The diff view says which rooms the request touched.
+    s.open(f"{FLOW_MULTI_GOAL}?tab=home", ready=".home .chips")
+    expect("Rooms in the request's context" in b.evaluate("document.querySelector('.home').textContent"),
+           "the diff view lacks the context rooms line")
+    # 3. A 4-intent request: every room it names opens, the dining room included (`ding_room` in the
+    #    state, "Dining Room" in the graph), whether or not it changed.
+    s.open(f"{FLOW_MULTI_INTENT}?tab=home", ready=".home .chips")
+    b.click(".home .mini-tab[data-tab=initial]")
+    b.wait_for("document.querySelector('.home .room')")
+    info = b.evaluate("""(() => ({open: [...document.querySelectorAll('.home .room[open] .room-head b')].map(x => x.textContent),
+      tagged: [...document.querySelectorAll('.home .room-head')].filter(x => x.textContent.includes('in request context')).map(x => x.querySelector('b').textContent)}))()""")
+    expect("ding_room" in info["tagged"] and set(info["tagged"]) <= set(info["open"]), f"the dining room was not matched: {info}")
+    s.shot("home_open_rooms_hb4", ".tab-panel", max_height=1800)
+
+
+def scenario_steps_colour(s: Shots) -> None:
+    """The Steps tab: one colour per kind of step with a legend, no duplicate 'stored string'."""
+    b = s.browser
+    s.open(FLOW_MULTI_INTENT)
+    info = b.evaluate("""(() => { const colour = (k) => { const el = document.querySelector('article.kind-' + k);
+        return el ? getComputedStyle(el).borderLeftColor : null; };
+      const kinds = ['segmentation', 'goal_context', 'structuring', 'planning', 'execution', 'finish'];
+      return {legend: [...document.querySelectorAll('.steps > .kind-legend .kind-key')].map(x => x.textContent),
+              colours: kinds.map(colour),
+              stored: [...document.querySelectorAll('details > summary')].filter(x => x.textContent === 'stored string').length}; })()""")
+    expect(len(info["legend"]) == 6 and None not in info["colours"] and len(set(info["colours"])) == 6,
+           f"step colours/legend look wrong: {info}")
+    expect(info["stored"] == 0, f"{info['stored']} duplicate 'stored string' folds are still drawn")
+    s.shot("steps_colour_legend", ".steps", max_height=1100)
+
+
 SCENARIOS: Dict[str, Callable[[Shots], None]] = {
     "selectors": scenario_selectors, "trie": scenario_trie, "genre": scenario_genre,
     "captured": scenario_captured, "other": scenario_other, "walkthrough": scenario_walkthrough,
@@ -610,6 +792,9 @@ SCENARIOS: Dict[str, Callable[[Shots], None]] = {
     "graph_export": scenario_graph_export, "graph_disagree": scenario_graph_disagree,
     "flow_pipeline": scenario_flow_pipeline, "flow_plan": scenario_flow_plan,
     "flow_export": scenario_flow_export,
+    "slots": scenario_slots, "trie_candidates": scenario_trie_candidates, "timing": scenario_timing,
+    "timing_export": scenario_timing_export, "home_rooms": scenario_home_rooms,
+    "steps_colour": scenario_steps_colour,
 }
 
 

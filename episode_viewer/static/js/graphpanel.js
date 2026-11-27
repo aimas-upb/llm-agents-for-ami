@@ -48,6 +48,20 @@ function pickIntent(intents, { stepId, intentText }) {
   return found ? found.index : null;
 }
 
+/**
+ * The rooms the model was sent for any intent of the episode, as the titles the graph uses
+ * ("Living Room"); null when the episode has no context graph (nothing to say about its
+ * context), so the Home tab can tell "no room in context" from "context unknown". The request
+ * is the one the Graph view makes, so it is answered from the cache when both are used.
+ */
+export function sentRoomTitles(view) {
+  return get(graphPath(view, "compact")).then((data) => {
+    const graph = data.context;
+    if (!graph || !graph.available) return null;
+    return [...new Set((graph.intents || []).flatMap((i) => (i.sent ? i.sent.rooms : [])))];
+  }).catch(() => null);
+}
+
 // -- the labels above the graph -----------------------------------------------------------------
 
 /** The "rebuilt with the current code" chip (or "part sent only"), with the provenance on hover. */

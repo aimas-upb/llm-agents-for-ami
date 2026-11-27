@@ -43,9 +43,20 @@ function probability(logprob) {
   return p >= 0.01 ? `${(p * 100).toFixed(1)}%` : p.toExponential(1);
 }
 
-/** A token with its whitespace made visible (a leading space or a newline is meaningful). */
+// Whitespace made visible inside a token: a leading space or a newline changes what the model wrote.
+const WHITESPACE = { " ": "·", "\n": "↵", "\r": "␍", "\t": "⇥" };
+
+/** A token's text for reading: quotes, commas and backslashes as they are (no JSON escaping),
+ *  space as a middle dot, newline as an arrow, other control characters as \xNN. */
 function visibleToken(token) {
-  return JSON.stringify(String(token)).slice(1, -1).replace(/ /g, "·");
+  const text = String(token).replace(/[\u0000- \u007f]/g, (ch) => WHITESPACE[ch]
+    || `\\x${ch.charCodeAt(0).toString(16).padStart(2, "0")}`);
+  return text === "" ? "(empty)" : text;
+}
+
+/** A token as a small boxed chip, so its first and last characters (spaces, quotes) show. */
+function tokenNode(token) {
+  return h("code", { class: "tok", title: JSON.stringify(String(token)) }, visibleToken(token));
 }
 
 /** {path: {free, constrained}} of the answer diff, or null when there is no diff to use. */
@@ -67,33 +78,56 @@ function slotPaths(st, goal, slot) {
 
 /**
  * One table per goal: slot, the free answer's value, the constrained (final) value and a
- * status. A slot is "changed" when the final value differs from the free reply's. With no
- * parsed reply (a free arm, or a reply that did not parse) the table is just the final goal.
+ * status. A slot is "changed" when the final value differs from the free reply's; the changed
+ * slots come first and the unchanged ones (most of the 15) stay behind a "show all" toggle.
+ * With no parsed reply (a free arm, or a reply that did not parse) the table is just the
+ * final goal.
  */
 function goalsTable(st) {
   const byPath = diffByPath(st);
   // v1 trie interventions have no replies; match their slot names to the goal's slots.
   const bySlot = new Map((st.changes || []).map((c) => [c.slot, c]));
+  const hasDiff = Boolean(byPath || bySlot.size);
   const blocks = (st.goals || []).map((goal) => {
     const rows = Object.entries(goal.fields || {}).map(([slot, final]) => {
       const diff = byPath ? slotPaths(st, goal, slot).map((p) => byPath.get(p)).find(Boolean) : null;
       const change = diff ? { free: diff.free, constrained: diff.constrained } : (!byPath ? bySlot.get(slot) : null);
       const changed = Boolean(change);
-      const row = byPath || bySlot.size
+      const row = hasDiff
         ? [slot, changed ? valueNode(change.free) : h("span", { class: "dim" }, "same"),
            // A changed slot shows what the constrained reply wrote (the diff's own text),
            // which can differ from the normalised final goal (an empty string becomes null).
            valueNode(changed && "constrained" in change ? change.constrained : final),
            changed ? badge("changed", "b-warn") : ""]
         : [slot, valueNode(final)];
-      row.rowClass = changed ? "row-changed" : "";
+      row.rowClass = changed ? "row-changed" : "row-same";
+      row.changed = changed;
       return row;
     });
-    const headers = byPath || bySlot.size ? ["slot", "free answer", "constrained answer", ""] : ["slot", "value"];
-    return h("div", { class: "goal" },
-      h("h4", {}, `Goal ${goal.key}`), table(headers, rows, "tbl-goal"));
+    rows.sort((a, b) => Number(b.changed) - Number(a.changed));   // stable: changed first
+    const headers = hasDiff ? ["slot", "free answer", "constrained answer", ""] : ["slot", "value"];
+    const grid = table(headers, rows, "tbl-goal");
+    if (!hasDiff) grid.classList.add("show-same");
+    const parts = [h("h4", {}, `Goal ${goal.key}`)];
+    const same = rows.filter((r) => !r.changed).length;
+    if (hasDiff && !rows.some((r) => r.changed)) parts.push(h("p", { class: "hint" }, "No slot differs from the free answer."));
+    parts.push(grid);
+    if (hasDiff && same) parts.push(showAllToggle(grid, rows.length, same));
+    return h("div", { class: "goal" }, ...parts);
   });
   return h("div", {}, blocks.length ? blocks : note("No goal was structured for this intent.", "warn"));
+}
+
+/** The button under a goal table that shows or hides its unchanged rows. */
+function showAllToggle(grid, total, same) {
+  const button = h("button", { class: "btn btn-small slot-toggle", type: "button" });
+  const label = () => {
+    button.textContent = grid.classList.contains("show-same")
+      ? "Show changed slots only" : `Show all ${total} slots (${same} unchanged)`;
+  };
+  button.addEventListener("click", () => { grid.classList.toggle("show-same"); label(); });
+  label();
+  return button;
 }
 
 /** Differences of the answer that are not a slot of a goal (a key outside `goals`). */
@@ -139,30 +173,50 @@ function takenIndex(ev) {
 }
 
 /** How far the trie overruled the model at a step (decoding_report.overrule_line): the
- *  model's top token against the one taken, the gap in nats. */
+ *  model's top token against the one taken, the gap in nats. A paragraph, or null. */
 function overruleLine(ev) {
   if (ev.event !== "step" || !ev.top.length) return null;
+  const line = (...parts) => h("p", { class: "hint" }, ...parts);
   if (ev.rank === null) {
-    return `None of the ${ev.top.length} tokens is allowed here: the value goes to the "nearest" fallback.`;
+    return line(`None of the ${ev.top.length} tokens is allowed here: the value goes to the "nearest" fallback.`);
   }
-  if (ev.rank === 0) return `The model's own top token ${visibleToken(ev.top[0][0])} is allowed: no overruling.`;
+  if (ev.rank === 0) return line("The model's own top token ", tokenNode(ev.top[0][0]), " is allowed: no overruling.");
   const [taken, best] = [ev.top[ev.rank], ev.top[0]];
-  return `The model preferred ${visibleToken(best[0])} (${probability(best[1])}); the trie took `
-    + `${visibleToken(taken[0])} (${probability(taken[1])}), rank ${ev.rank + 1}: a gap of `
-    + `${(best[1] - taken[1]).toFixed(2)} nats.`;
+  return line("The model preferred ", tokenNode(best[0]), ` (${probability(best[1])}); the trie took `,
+    tokenNode(taken[0]), ` (${probability(taken[1])}), rank ${ev.rank + 1}: a gap of ${(best[1] - taken[1]).toFixed(2)} nats.`);
 }
 
-/** The 20 candidate tokens of one decoding call: rank, token, log-probability, probability,
- *  and which was taken. */
+// How many candidates a step shows before "show all" (the trie records the top 20).
+const TOP_SHOWN = 5;
+
+/**
+ * The candidate tokens of one decoding call: the top 5 with a probability bar, and the token
+ * the decoding took even when it ranks lower; "show all" opens the rest (up to 20). The bar is
+ * the probability itself (full width = 100%), so a flat spread and a confident pick look
+ * different at a glance.
+ */
 function topTable(ev) {
   const taken = takenIndex(ev);
   const rows = ev.top.map(([token, logprob], i) => {
-    const row = [String(i + 1), visibleToken(token), Number(logprob).toFixed(3), probability(logprob),
-      i === taken ? badge("taken", "b-ok") : ""];
-    row.rowClass = i === taken ? "row-taken" : "";
+    const p = Math.exp(logprob);
+    const bar = h("span", { class: "pbar", title: `${(p * 100).toFixed(2)}%` },
+      h("span", { class: "pbar-fill", style: `width:${Math.max(0.5, Math.min(100, p * 100)).toFixed(1)}%` }));
+    const row = [String(i + 1), tokenNode(token), h("span", { class: "pcell" }, bar, h("span", { class: "pval" }, probability(logprob))),
+      Number(logprob).toFixed(3), i === taken ? badge("taken", "b-ok") : ""];
+    row.rowClass = [i === taken ? "row-taken" : "", i >= TOP_SHOWN && i !== taken ? "row-more" : ""].filter(Boolean).join(" ");
     return row;
   });
-  return table(["rank", "token", "logprob", "probability", ""], rows, "tbl-top");
+  const grid = table(["rank", "token", "probability", "logprob", ""], rows, "tbl-top");
+  const hidden = rows.filter((r) => r.rowClass.includes("row-more")).length;
+  if (hidden === 0) return grid;
+  const button = h("button", { class: "btn btn-small slot-toggle", type: "button" });
+  const label = () => {
+    button.textContent = grid.classList.contains("show-all")
+      ? `Show the top ${TOP_SHOWN} only` : `Show all ${ev.top.length} candidates`;
+  };
+  button.addEventListener("click", () => { grid.classList.toggle("show-all"); label(); });
+  label();
+  return h("div", {}, grid, button);
 }
 
 /** The body of one trace event: the scalar fields, the candidate list, the top tokens and
@@ -188,7 +242,7 @@ function eventBody(ev) {
   if (ev.tail) body.append(h("div", {}, h("b", {}, "End of the reply the model saw: "), h("code", {}, ev.tail)));
   if (ev.text) body.append(h("pre", { class: "block" }, ev.text));
   const overrule = overruleLine(ev);
-  if (overrule) body.append(h("p", { class: "hint" }, overrule));
+  if (overrule) body.append(overrule);
   if (Array.isArray(ev.top)) body.append(topTable(ev));
   return body;
 }

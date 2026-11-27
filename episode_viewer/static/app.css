@@ -144,17 +144,18 @@ pre.reply { background: #eef6f0; }
 /* -- steps ------------------------------------------------------------------------------------------------ */
 .step-index { position: sticky; top: 41px; z-index: 5; display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 12px;
   padding: 8px 0; background: var(--bg); }
-.idx-chip { padding: 2px 9px; font-size: 12px; color: var(--text); text-decoration: none; border: 1px solid var(--line);
-  border-radius: 12px; background: #fff; }
+.idx-chip { padding: 2px 9px; font-size: 12px; color: var(--text); text-decoration: none; border: 1px solid var(--kc, var(--line));
+  border-radius: 12px; background: var(--kf, #fff); }
 .idx-chip:hover { border-color: var(--accent); }
 .timeline-steps { position: relative; margin-left: 16px; padding-left: 20px; border-left: 3px solid var(--line); }
 .step { position: relative; scroll-margin-top: 96px; margin: 0 0 16px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line);
-  border-radius: 8px; }
-.step::before { content: ""; position: absolute; left: -31px; top: 18px; width: 11px; height: 11px; border-radius: 50%;
-  background: var(--accent); border: 2px solid var(--bg); }
+  border-left: 4px solid var(--kc, var(--line)); border-radius: 8px; }
+.step::before { content: ""; position: absolute; left: -35px; top: 18px; width: 11px; height: 11px; border-radius: 50%;
+  background: var(--kc, var(--accent)); border: 2px solid var(--bg); }
 .step-head { display: flex; align-items: center; gap: 8px; }
 .step-no { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
-  background: var(--info-bg); color: var(--info); font-weight: 700; font-size: 12px; }
+  background: var(--kf, var(--info-bg)); color: var(--kc, var(--info)); font-weight: 700; font-size: 12px; }
+.step-head .b-kind { background: var(--kc, #1c2430); }
 .step-title { flex: 1; }
 .summary { margin: 6px 0 2px; color: var(--mute); }
 .thought { margin: 2px 0; font-style: italic; color: var(--dim); }
@@ -270,3 +271,26 @@ pre.reply { background: #eef6f0; }
 .plan-views .mini-tabs { margin: 4px 0 6px; }
 .step-flash { animation: step-flash 2s ease-out; }
 @keyframes step-flash { 0% { box-shadow: 0 0 0 5px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+/* -- colour code per step kind (kinds.js writes --kc / --kf per `.kind-<key>`) ------------------------------- */
+.kind-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 6px 0; font-size: 12px; }
+.kind-key { display: inline-flex; align-items: center; gap: 5px; }
+.kind-swatch { display: inline-block; width: 18px; height: 11px; border: 1.5px solid; border-radius: 3px; }
+
+/* -- goals table: changed slots first, the rest behind a toggle; trie candidates with bars ------------------- */
+.tbl-goal:not(.show-same) .row-same { display: none; }
+.tbl-top:not(.show-all) .row-more { display: none; }
+.slot-toggle { margin: 0 0 8px; }
+.tok { padding: 0 4px; background: #eef1f5; border: 1px solid #d3d9e2; border-radius: 3px; white-space: pre-wrap; word-break: break-all; }
+.pcell { display: inline-flex; align-items: center; gap: 8px; min-width: 150px; }
+.pbar { display: inline-block; flex: 1; height: 9px; min-width: 90px; background: var(--mute-bg); border-radius: 5px; overflow: hidden; }
+.pbar-fill { display: block; height: 100%; background: var(--accent); }
+.row-taken .pbar-fill { background: var(--ok); }
+.pval { min-width: 44px; text-align: right; font-family: var(--mono); font-size: 12px; }
+.tbl-top td:first-child { width: 38px; color: var(--dim); }
+
+/* -- timing waterfall (waterfallview.js) --------------------------------------------------------------------- */
+.tw { margin: 6px 0 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.tw .gv-toolbar { border-radius: 6px 6px 0 0; }
+.tw-stage { padding: 6px 10px; overflow-x: auto; }
+.tw .kind-legend { padding: 6px 10px; margin: 0; border-top: 1px solid var(--line); background: #fafbfc; }

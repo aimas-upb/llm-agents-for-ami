@@ -13,6 +13,9 @@
  *                  node-and-edge graph and the part sent for this intent highlighted
  *   finish         the reply to the user
  *
+ * Each card, its outline chip and the timing waterfall share one colour per kind of step
+ * (kinds.js), with a legend above the outline.
+ *
  * and, for a captured run, the step's LLM calls with their prompts and replies
  * (prompts.js). Anything the card does not know how to draw stays reachable through the
  * raw JSON of the record's own entry, folded at the bottom of the card.
@@ -22,6 +25,7 @@ import { badge, details, fmtSec, h, jsonTree, note, table, valueNode } from "./d
 import { renderPlanGraph, renderPipelineStrip } from "./flowpanel.js";
 import { renderContextGraph } from "./graphpanel.js";
 import { renderCalls } from "./prompts.js";
+import { ELEMENT_KINDS, kindLegend, STEP_KINDS } from "./kinds.js";
 import { renderStructuring } from "./structuring.js";
 
 // -- kind-specific parts ----------------------------------------------------------------------
@@ -108,12 +112,21 @@ function ioValue(value) {
   return jsonTree(value, 1);
 }
 
+/** Is the stored output string only another spelling of the parsed tree? The backend parses it
+ *  with a JSON parser, so a string the browser's parser reads too holds nothing the tree
+ *  lacks; one it cannot read (NaN, say) is kept, because there the text is the evidence. */
+function isPlainJson(text) {
+  try { JSON.parse(text); return true; } catch (_) { return false; }
+}
+
 /** Input and output side by side. The output is shown parsed when the backend parsed it
- *  (`output_json`), with the stored string one fold away. */
+ *  (`output_json`); the stored string stays one fold away only when it holds more than the tree. */
 function ioBlock(step) {
-  const output = step.output_json !== null && step.output_json !== undefined
+  const parsed = step.output_json !== null && step.output_json !== undefined;
+  const output = parsed
     ? h("div", {}, jsonTree(step.output_json, 1),
-      details("stored string", () => h("pre", { class: "block" }, String(step.output))))
+      typeof step.output === "string" && isPlainJson(step.output) ? null
+        : details("stored string", () => h("pre", { class: "block" }, String(step.output))))
     : ioValue(step.output);
   return h("div", { class: "io" },
     h("div", {}, h("h4", {}, "Input"), ioValue(step.input)),
@@ -152,6 +165,15 @@ function stepCard(view, step) {
   return card;
 }
 
+/** The legend of the step colours, for the kinds this episode has (a kind with no colour of its
+ *  own, such as a home lookup, is "other"). */
+function stepLegend(steps) {
+  const present = new Set(steps.map((s) => s.kind));
+  const known = STEP_KINDS.map((k) => k.key).filter((k) => present.has(k));
+  const hasOther = [...present].some((k) => !STEP_KINDS.some((s) => s.key === k));
+  return kindLegend(known, hasOther ? [ELEMENT_KINDS.other] : []);
+}
+
 /** A row of chips that jump to each step card: the timeline's outline. */
 function stepIndex(steps) {
   return h("nav", { class: "step-index" }, steps.map((s) => h("a", { href: `#${s.id}`, class: `idx-chip kind-${s.kind}`,
@@ -170,7 +192,7 @@ export function renderSteps(view) {
   if (view.mode === "fallback") {
     root.append(note(`This episode opens as raw JSON: ${view.fallback_reason}. See the Raw tab.`, "warn"));
   }
-  if (view.steps.length) root.append(renderPipelineStrip(view), stepIndex(view.steps));
+  if (view.steps.length) root.append(renderPipelineStrip(view), stepLegend(view.steps), stepIndex(view.steps));
   root.append(h("div", { class: "timeline-steps" }, view.steps.map((s) => stepCard(view, s))));
   const loose = renderCalls(view, view.unattached_calls,
     `LLM calls that fit no step (${(view.unattached_calls || []).length})`);

@@ -28,12 +28,12 @@ point it elsewhere. Every view is a link, for example
 |---|---|
 | Left column | suite -> experiment -> episode selectors; filters for outcome, error type, score, query type and "captured prompts only"; the experiment's facts (family, model, commit, success rate, file counts) |
 | Header | request, outcome, score, error type; the **re-run (not identical to the fep run)** banner; the commit badge and the **dirty worktree** badge (with the changed files); whether prompts were captured and whether the capture is complete |
-| Steps tab | the **pipeline strip** on top (below), then one card per step with its input and output as stored; segmentation intents, the plan as a **plan graph** (the tree's JSON one tab away), the executed action (url, parameters, status), the reply; the structuring panel; for captured runs the prompts and replies |
-| Structuring panel | per method: trie interventions and decision trace (kept, outside the trie, forced, close, step with the 20 candidate tokens and the one taken, nearest, abstain); GENRE / XGrammar free vs constrained answer with the slots marked `changed`; free arms; a raw-JSON fallback for an unknown method |
+| Steps tab | the **pipeline strip** on top (below), then one card per step with its input and output as stored; segmentation intents, the plan as a **plan graph** (the tree's JSON one tab away), the executed action (url, parameters, status), the reply; the structuring panel; for captured runs the prompts and replies. Cards, outline chips and the waterfall share **one colour per kind of step**, with a legend |
+| Structuring panel | per method: trie interventions and decision trace (kept, outside the trie, forced, close, step with the top 5 candidate tokens as probability bars (20 on request) and the one taken, nearest, abstain); GENRE / XGrammar free vs constrained answer, the `changed` slots first and the rest behind "show all"; free arms; a raw-JSON fallback for an unknown method |
 | Prompts and replies | each call's messages by pool index; a system or user message opens into its **labelled parts** (code constants with file:line, inline glue, fields filled per call) or plain text; the reply; the model's **thinking in full, collapsed by default** |
-| Home tab | room -> device tree with state; the diff between the initial and the final home (or a snapshot tick) with each change's cause (`agent`, `drift`, `unattributed`); a **Graph** view (below) |
+| Home tab | room -> device tree with state, **the rooms with a change and the rooms in the request's context open**, the others collapsed; the diff between the initial and the final home (or a snapshot tick) with each change's cause (`agent`, `drift`, `unattributed`); a **Graph** view (below) |
 | Evaluation tab | score, outcome, error type, gold vs predicted, per-goal checks |
-| Timing tab | seconds per step and the LLM calls with tokens, from the record's `meter` |
+| Timing tab | a **waterfall** of the steps and LLM calls on one time axis (nested steps under their parent, never summed), with SVG / PNG export; then the tables, from the record's `meter` |
 | Raw JSON tab | any stored file as a JSON tree; an episode the step views cannot draw (a run with no evals, for example) opens here |
 
 ## Reading it correctly
@@ -66,6 +66,9 @@ episode_viewer/static/js/graphpanel.js   context graph: fetch, labels, banner, i
 episode_viewer/static/js/flowpanel.js    plan graph and pipeline strip: fetch, plan matching, jump to a step card
 episode_viewer/static/js/graphexport.js  the graph's stylesheet, outcome glyphs, SVG and PNG export
 episode_viewer/static/js/evalpanel.js  evaluation, timing and raw tabs
+episode_viewer/static/js/waterfall.js    the timing layout (pure logic, no DOM; tested under node)
+episode_viewer/static/js/waterfallview.js  the waterfall as svg, its legend and SVG / PNG export
+episode_viewer/static/js/kinds.js        the colour per kind of step, its legend, the CSS variables
 episode_viewer/static/js/dom.js, api.js  helpers and the GET client
 episode_viewer/parts.py              the prompt-parts route's wrapper
 episode_viewer/capture_screenshots.py  drives the page in headless Edge/Chrome
@@ -141,6 +144,44 @@ arrowheads, and the layouts are in `flowlayout.js`.
   graph shows it there (seen on `fep.trie-v2-m1 / hb3_feasible_seed_39`: the balcony curtain action
   of goal G3 sits in the `G2 then` sequence).
 
+## Readable at a glance: the cheaper fixes
+
+Presentation only: `stepviews.py` / `structuring.py` output shapes did not change.
+
+- **Free vs constrained table** (structuring panel): per goal, the slots that changed come first and
+  the other ones (most of the 15) are hidden behind **Show all 15 slots (11 unchanged)**; a goal with
+  no change says so. A free arm, or a reply that did not parse, has no diff and shows the goal whole.
+- **Trie decision trace**: a branching step shows the **top 5 candidates**, each with a bar as long as
+  its probability (full width = 100%), **Show all 20 candidates** opens the rest, and the token the
+  decoding took is always shown, even when it ranks below the fifth. Tokens are drawn in boxes exactly as
+  written: a `",` token has no added backslash, a space is a middle dot, a newline an arrow, so a
+  leading or trailing space is visible (hover for the JSON-escaped form).
+- **Timing waterfall** (Timing tab): one row per step on a shared time axis, a nested step indented
+  under its parent, a step's LLM calls as marks under its bar, bars coloured by kind of step. Nested
+  steps are never added: `structuring.intent` (one per intent, concurrent) sits inside `structuring`,
+  `planning.achievement` and a dependency plan's `profiling` / `guarding` (`within: planning`) inside
+  `planning`, and "top-level steps" in the totals counts only the outer ones. **Where the positions
+  come from** is stated above the figure: a captured run has the start of every LLM call, so
+  the picture is **measured** (a step starts at its first call; concurrent intents overlap as they
+  did); a run without capture has durations only, so top-level steps are laid out one after another
+  in the record's order and a nested step is drawn **dashed** at its parent's start, an assumption
+  (its length is still the measured seconds). Steps replayed from the bench's step cache took no
+  time and are left out. `SVG` / `PNG` export uses the same composer as the graphs.
+- **Home tab**: a room starts open when it holds a change or when it was in the context sent to the
+  model (the graph endpoint's sent rooms; a **in request context** badge marks them, and the diff view
+  lists them). The state names its rooms `living_room` and the graph "Living Room"; they are matched
+  on their letters, with one alias for HomeBench's own spelling `ding_room` ("Dining Room"). When the
+  episode has no context graph the tab says the context is unknown and opens the changed rooms only.
+- **Steps tab**: the "stored string" fold under an output is dropped when the string is plain JSON
+  (it only repeats the tree; one the browser cannot parse, such as `NaN`, keeps it). Each card has a
+  left border, step number and kind badge in its kind's colour, the outline chips are tinted the same,
+  and a legend sits above them (hover a swatch for the raw kind). The pipeline strip keeps its own
+  outcome colours (ok, warning, failed, impossible); the legend is for the cards.
+
+Limits: the waterfall of an uncaptured run places nested steps by assumption (said on the page);
+the meter books no time for the home-context step, so it has no row (the pipeline strip says "not
+timed"); the waterfall has no zoom (the export is the same figure); checked in headless Edge at 1500 px, not on a projector, Firefox or Safari.
+
 ## Tests and screenshots
 
 - `tests/unit/test_episode_viewer.py` (`TestFrontend`) checks that the page and every module it
@@ -150,7 +191,12 @@ arrowheads, and the layouts are in `flowlayout.js`.
   through the episodes below and fails on any console error. With the server running:
   `conda run -n ami-agents python -m episode_viewer.capture_screenshots --scenario all`
   (`--list` shows the scenarios; the PNGs go to `episode_viewer/screenshots/`). The scenario
-  `walkthrough` takes the `wt_*` shots of `work/reports/walkthrough_report.md`.
+  `walkthrough` takes the `wt_*` shots of `work/reports/walkthrough_report.md`. The scenarios of the
+  readability fixes are `slots`, `trie_candidates`, `timing`, `timing_export`, `home_rooms` and
+  `steps_colour`; they assert what they draw (rows shown, no double counting, the dining room matched,
+  six step colours, exports that parse and open).
+- `tests/unit/test_waterfall_js.py` runs the waterfall's layout (`waterfall.js`, pure logic) under node:
+  nesting by name and by `within`, measured and reconstructed placement, cached steps, unmatched calls.
 
 ## Screenshots
 
@@ -239,3 +285,21 @@ Exports: `screenshots/flow_export_pipeline_hb4.svg` / `.png` and `screenshots/fl
 - A sent part over many rooms or a detailed room with ~100 nodes is small at the opening zoom: use
   "Zoom to", the intent chips and the wheel.
 - Checked in Edge (headless) only.
+
+**Readability fixes** (scenarios `slots`, `trie_candidates`, `timing`, `home_rooms`, `steps_colour`):
+changed slots first and the toggle; the top 5 trie candidates with bars, then all 20; the waterfall of
+the 4-intent captured run (measured), of an uncaptured run (dashed = assumed) and of SimuHome; the
+Home tab with its rooms open; the legend and kind colours on the Steps tab; and the waterfall exported
+(`timing_export_*.svg` / `.png`, with `_opened` shots of each SVG opened on its own).
+
+![changed slots first](screenshots/slots_changed_first.png)
+![all 15 slots](screenshots/slots_show_all.png)
+![trie top 5](screenshots/trie_candidates_top5.png)
+![trie all 20](screenshots/trie_candidates_all20.png)
+![waterfall measured](screenshots/timing_waterfall_measured.png)
+![waterfall reconstructed](screenshots/timing_waterfall_order.png)
+![waterfall simuhome](screenshots/timing_waterfall_simuhome.png)
+![home rooms open hb3](screenshots/home_open_rooms_hb3.png)
+![home rooms open hb4](screenshots/home_open_rooms_hb4.png)
+![steps colour legend](screenshots/steps_colour_legend.png)
+![waterfall export opened](screenshots/timing_export_hb4_opened.png)
