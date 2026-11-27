@@ -269,10 +269,77 @@ def _worker_ports(worker: Any) -> List[int]:
                         getattr(worker, "shtd_port", None)) if p]
 
 
+def shard_needs(needs: Sequence[Need], shard: str) -> List[Need]:
+    """Every N-th need starting at I for ``shard`` = ``"I/N"`` (round robin, so every shard
+    gets the same mix of home sizes)."""
+    try:
+        index, count = (int(part) for part in shard.split("/"))
+    except ValueError as exc:
+        raise SystemExit(f"--shard wants I/N, got {shard!r}") from exc
+    if count < 1 or not 0 <= index < count:
+        raise SystemExit(f"--shard {shard!r}: need 0 <= I < N")
+    return list(needs)[index::count]
+
+
+def _shard_manifest_name(shard: Optional[str]) -> str:
+    """``manifest.json`` or, for ``I/N``, ``manifest.shard<I>of<N>.json``."""
+    if not shard:
+        return MANIFEST
+    index, count = shard.split("/")
+    return f"manifest.shard{index}of{count}.json"
+
+
+def merge_manifests(out: Path) -> Path:
+    """Fold ``manifest.json`` and every ``manifest.shard*.json`` in ``out`` into
+    ``manifest.json``.
+
+    Files are unioned by name (the newest record of a file wins), ``needs`` by file name,
+    and the totals are recomputed; ``servers_stopped`` is the AND of the parts and
+    ``wall_seconds`` the longest part (shards run side by side).
+    """
+    parts = [out / MANIFEST, *sorted(out.glob("manifest.shard*.json"))]
+    docs = [json.loads(p.read_text(encoding="utf-8")) for p in parts if p.is_file()]
+    if not docs:
+        raise SystemExit(f"no manifest in {out}")
+    docs.sort(key=lambda d: d.get("created", ""))
+    files: Dict[Tuple[str, Optional[str]], Dict[str, Any]] = {}
+    needs: Dict[Tuple[str, Optional[str]], Dict[str, Any]] = {}
+    for doc in docs:
+        # 1. A graph is a (key, mode): a failed record has no file name, so the file name
+        #    cannot be the identity.
+        for rec in doc.get("files", []):
+            ident = (rec["key"], rec.get("mode"))
+            if rec.get("error") and ident in files and not files[ident].get("error"):
+                continue  # a later failure never replaces an earlier success
+            files[ident] = rec
+        for need in doc.get("needs", []):
+            needs[(need["key"], need.get("mode"))] = need
+    done = [r for r in files.values() if r.get("error") is None]
+    merged = dict(docs[-1])
+    merged.update(
+        servers_stopped=all(d.get("servers_stopped", False) for d in docs),
+        created=time.strftime("%Y-%m-%dT%H:%M:%S"),
+        merged_from=[p.name for p in parts if p.is_file()],
+        totals={
+            "graphs": len(done), "failed": len(files) - len(done),
+            "seconds_sum": round(sum(r.get("seconds") or 0 for r in done), 1),
+            "wall_seconds": max(d.get("totals", {}).get("wall_seconds", 0) for d in docs),
+            "bytes": sum(r.get("bytes") or 0 for r in done),
+            "seconds_mean": round(sum(r.get("seconds") or 0 for r in done)
+                                  / max(len(done), 1), 2),
+        },
+        needs=list(needs.values()), files=list(files.values()))
+    path = out / MANIFEST
+    path.write_text(json.dumps(merged, indent=1), encoding="utf-8")
+    return path
+
+
 def write_manifest(out: Path, suite_name: str, benchmark: Path, needs: Sequence[Need],
                    results: Sequence[Dumped], stopped: bool, wall: float,
-                   worker_seconds: Optional[Dict[str, float]] = None) -> Path:
-    """``out/manifest.json``: the label, the commit, per-file timings and the totals.
+                   worker_seconds: Optional[Dict[str, float]] = None,
+                   name: str = MANIFEST) -> Path:
+    """``out/<name>`` (``manifest.json``): the label, the commit, per-file timings and the
+    totals.
 
     ``worker_seconds`` (``start`` / ``stop``, from ``dump_suite``) is kept apart from the
     per-graph times: a worker starts once per run, not once per graph.
@@ -297,7 +364,7 @@ def write_manifest(out: Path, suite_name: str, benchmark: Path, needs: Sequence[
         "needs": [asdict(n) for n in needs],
         "files": [asdict(r) for r in results],
     }
-    path = out / MANIFEST
+    path = out / name
     path.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     return path
 
@@ -333,6 +400,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="dump only these keys (home5, or SimuHome episode names)")
     parser.add_argument("--limit", type=int, default=None, help="at most N graphs")
     parser.add_argument("--list", action="store_true", help="print the needs and stop")
+    parser.add_argument("--shard", default=None, metavar="I/N",
+                        help="dump every N-th need, starting at I (0-based); the manifest "
+                             "is written as manifest.shard<I>of<N>.json so that parallel "
+                             "shards can share one --out")
+    parser.add_argument("--skip-existing", action="store_true",
+                        help="leave out graphs whose file is already in --out")
+    parser.add_argument("--merge-manifests", action="store_true",
+                        help="merge the manifests in --out into manifest.json and stop")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     logging.getLogger("ami_agents").setLevel(logging.WARNING)
@@ -340,9 +415,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     config = ViewerConfig.from_env()
     suite = _suite(args.suite)
     benchmark = (args.benchmark or config.benchmark(args.suite) or suite.default_benchmark)
+    out = args.out or default_out(suite, Path(benchmark))
+    if args.merge_manifests:
+        path = merge_manifests(out)
+        LOGGER.info("merged manifest %s", path)
+        return 0
     needs = needed_graphs(config, suite, benchmark, args.suite)
     if args.only:
         needs = [n for n in needs if n.key in set(args.only)]
+    if args.skip_existing:
+        needs = [n for n in needs if not (out / n.filename).is_file()]
+    if args.shard:
+        needs = shard_needs(needs, args.shard)
     if args.limit:
         needs = needs[:args.limit]
     modes: Set[Optional[str]] = {n.mode for n in needs}
@@ -353,13 +437,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"{n.filename:28} episode={n.episode:32} runs={len(n.runs)}")
         return 0
 
-    out = args.out or default_out(suite, Path(benchmark))
     started = time.perf_counter()
     worker_seconds: Dict[str, float] = {}
     results, stopped = dump_suite(suite, Path(benchmark), needs, out, args.base.rstrip("/"),
                                   worker_seconds)
     path = write_manifest(out, args.suite, Path(benchmark), needs, results, stopped,
-                          time.perf_counter() - started, worker_seconds)
+                          time.perf_counter() - started, worker_seconds,
+                          name=_shard_manifest_name(args.shard))
     LOGGER.info("manifest %s; servers stopped: %s", path, stopped)
     return 0 if stopped and all(r.error is None for r in results) else 1
 

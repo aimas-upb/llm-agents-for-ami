@@ -184,3 +184,92 @@ def test_a_worker_that_moved_to_fresh_ports_is_checked_on_both(tmp_path, monkeyp
     fake = SimpleNamespace(name="fake", environment=False, worker_cls=Moving)
     dump_suite(fake, tmp_path, [Need("a", "a", None)], tmp_path / "out")
     assert sorted(set(probed)) == [1, 2]
+
+
+# -- shards, and merging their manifests --------------------------------------------------------
+
+
+def _needs(count):
+    return [Need(f"e{i}", f"e{i}", None) for i in range(count)]
+
+
+def test_shards_partition_the_needs_round_robin():
+    needs = _needs(10)
+    shards = [graph_dump.shard_needs(needs, f"{i}/3") for i in range(3)]
+    # Every need lands in exactly one shard, and every shard gets a similar mix.
+    assert sorted(n.key for s in shards for n in s) == sorted(n.key for n in needs)
+    assert [n.key for n in shards[0]] == ["e0", "e3", "e6", "e9"]
+    assert [len(s) for s in shards] == [4, 3, 3]
+
+
+@pytest.mark.parametrize("spec", ["3/3", "-1/3", "0/0", "x", "1"])
+def test_a_bad_shard_spec_is_refused(spec):
+    with pytest.raises(SystemExit):
+        graph_dump.shard_needs(_needs(3), spec)
+
+
+def test_a_shard_writes_its_own_manifest_name():
+    assert graph_dump._shard_manifest_name(None) == "manifest.json"
+    assert graph_dump._shard_manifest_name("2/6") == "manifest.shard2of6.json"
+
+
+def _dump_shard(tmp_path, shard, needs):
+    """One shard's dump into the shared ``out`` folder, with its own manifest."""
+    out = tmp_path / "out"
+    mine = graph_dump.shard_needs(needs, shard)
+    results, stopped = dump_suite(suite(False), tmp_path, mine, out)
+    return write_manifest(out, "simuhome", tmp_path, mine, results, stopped, 2.0,
+                          name=graph_dump._shard_manifest_name(shard))
+
+
+def test_merging_shard_manifests_unions_files_and_recomputes_totals(tmp_path):
+    needs = _needs(6)
+    for shard in ("0/2", "1/2"):
+        _dump_shard(tmp_path, shard, needs)
+    out = tmp_path / "out"
+    assert sorted(p.name for p in out.glob("manifest*.json")) == [
+        "manifest.shard0of2.json", "manifest.shard1of2.json"]
+    merged = json.loads(graph_dump.merge_manifests(out).read_text(encoding="utf-8"))
+    # All six graphs, once each, whatever shard dumped them; the label is the dump's.
+    assert sorted(f["file"] for f in merged["files"]) == [f"e{i}.ttl" for i in range(6)]
+    assert merged["totals"]["graphs"] == 6 and merged["totals"]["failed"] == 0
+    assert merged["label"] == LABEL and merged["servers_stopped"] is True
+    assert merged["merged_from"] == ["manifest.shard0of2.json", "manifest.shard1of2.json"]
+
+
+def test_merging_folds_in_an_earlier_manifest_and_a_success_beats_a_later_failure(tmp_path):
+    out = tmp_path / "out"
+    needs = _needs(2)
+    results, stopped = dump_suite(suite(False), tmp_path, needs[:1], out)
+    write_manifest(out, "simuhome", tmp_path, needs[:1], results, stopped, 1.0)
+    # A later shard fails on the same episode: the merged record keeps the earlier success.
+    FakeWorker.fail = "e0"
+    failed, stopped = dump_suite(suite(False), tmp_path, needs, out)
+    write_manifest(out, "simuhome", tmp_path, needs, failed, stopped, 1.0,
+                   name="manifest.shard0of1.json")
+    merged = json.loads(graph_dump.merge_manifests(out).read_text(encoding="utf-8"))
+    by_key = {f["key"]: f for f in merged["files"]}
+    assert by_key["e0"]["error"] is None and by_key["e0"]["file"] == "e0.ttl"
+    assert merged["totals"]["graphs"] == 2 and merged["totals"]["failed"] == 0
+
+
+def test_skip_existing_leaves_out_dumped_graphs(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "e1.ttl").write_text(TURTLE, encoding="utf-8")
+    seen = {}
+
+    def fake_dump(suite_obj, benchmark, needs, out_dir, base, worker_seconds):
+        seen["keys"] = [n.key for n in needs]
+        return [], True
+
+    monkeypatch.setattr(graph_dump, "dump_suite", fake_dump)
+    monkeypatch.setattr(graph_dump, "_suite", lambda name: SimpleNamespace(
+        name="simuhome", environment=False, home_key=None))
+    monkeypatch.setattr(graph_dump, "needed_graphs", lambda *a: _needs(3))
+    monkeypatch.setattr(graph_dump.ViewerConfig, "from_env", classmethod(
+        lambda cls: SimpleNamespace(benchmark=lambda s: tmp_path)))
+    graph_dump.main(["--suite", "simuhome", "--out", str(out), "--skip-existing",
+                     "--shard", "0/2"])
+    # e1 is dumped already, so the two left (e0, e2) are what the shard splits.
+    assert seen["keys"] == ["e0"]
