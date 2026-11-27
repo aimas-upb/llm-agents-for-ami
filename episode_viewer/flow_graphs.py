@@ -207,6 +207,22 @@ def _tree_nodes(index: int, plan: Dict[str, Any], goals: Dict[str, Any],
         edges += [_edge(a, b, "then") for a, b in zip(ids, ids[1:])]
 
 
+def _executed_actions(record: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The executed actions of the record with ``plan`` as an index into ``record["plans"]``.
+
+    The bench runs only the plans that have a tree and numbers an executed action's ``plan``
+    among those, so with an impossible plan in the middle the k-th run plan is not
+    ``plans[k]``. A record whose plans have no tree at all is read as numbered by position.
+    """
+    plans = [as_dict(p) for p in as_list(record.get("plans"))]
+    order = [i for i, p in enumerate(plans) if isinstance(p.get("tree"), dict) and p["tree"]]
+    order = order or list(range(len(plans)))
+    actions = [as_dict(a) for a in as_list(as_dict(record.get("execution")).get("actions"))]
+    return [{**a, "plan": order[a["plan"]]
+             if isinstance(a.get("plan"), int) and 0 <= a["plan"] < len(order) else None}
+            for a in actions]
+
+
 def plan_graph(bundle: EpisodeBundle, view: Dict[str, Any]) -> Dict[str, Any]:
     """The plan graph of every plan of the episode (see the module docstring)."""
     # 1. The plans, and which executed action belongs to which (plan, url).
@@ -215,8 +231,7 @@ def plan_graph(bundle: EpisodeBundle, view: Dict[str, Any]) -> Dict[str, Any]:
     if not plans:
         return {"kind": "plan", "available": False, "nodes": [], "edges": [],
                 "reason": "the record holds no plan"}
-    executed = {(a.get("plan"), a.get("url")): a
-                for a in map(as_dict, as_list(as_dict(record.get("execution")).get("actions")))}
+    executed = {(a.get("plan"), a.get("url")): a for a in _executed_actions(record)}
     # 2. One group of nodes per plan.
     nodes: List[Dict[str, Any]] = []
     edges: List[Dict[str, Any]] = []
@@ -323,7 +338,7 @@ def _branches(record: Dict[str, Any], steps: List[Dict[str, Any]], texts: List[s
         if step["kind"] in ("goal_context", "structuring", "planning"):
             pools[step["kind"]][str(step["intent_text"])].append(step)
     executions = [s for s in steps if s["kind"] == "execution"]
-    actions = [as_dict(a) for a in as_list(as_dict(record.get("execution")).get("actions"))]
+    actions = _executed_actions(record)
     plan_branch = _plan_branch(record, texts)
     occurrence: Dict[str, int] = defaultdict(int)
     tails: List[str] = []

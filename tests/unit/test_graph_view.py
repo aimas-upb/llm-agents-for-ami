@@ -201,6 +201,33 @@ class TestPipelineGraph:
         assert into_reply == {executed["b0"]["id"], executed["b1"]["id"]}
         assert nodes["reply"]["kind"] == "reply"
 
+    def test_an_impossible_plan_in_the_middle_keeps_its_branch_free_of_actions(self, tmp_path):
+        # The bench numbers an executed action's `plan` among the plans that have a tree: with
+        # plans [tree, impossible (no tree), tree] the action of the third plan says plan 1.
+        record = make_record()
+        trees = [dependency_plan(), dependency_plan()]
+        first, last = trees
+        impossible = {"tree": None, "impossible": True, "outcome": "impossible",
+                      "intent": {"text_intent": "an impossible request"}}
+        first["intent"]["text_intent"], last["intent"]["text_intent"] = INTENT_A, INTENT_B
+        record["plans"] = [first, impossible, last]
+        record["intents"] = [{"text": INTENT_A}, {"text": "an impossible request"}, {"text": INTENT_B}]
+        record["execution"]["actions"] = [
+            {"plan": 0, "name": "kitchen_light.state", "success": True, "status_code": 200,
+             "url": URL.format("state")},
+            {"plan": 1, "name": "kitchen_light.state", "success": False, "status_code": 400,
+             "url": URL.format("state")}]
+        _, bundle, view = episode_view(tmp_path, record)
+        by_parent = {n["parent"]: n for n in pipeline_graph(bundle, view)["nodes"]
+                     if n["kind"] == "execution"}
+        assert set(by_parent) == {"b0", "b2"}
+        assert by_parent["b0"]["state"]["outcome"] == "ok"
+        assert by_parent["b2"]["state"]["outcome"] == "fail"
+        # The plan graph reads the same numbering: plan 2's action carries the failure.
+        plan_nodes = {n["id"]: n for n in plan_graph(bundle, view)["nodes"]}
+        assert plan_nodes["p2.e0"]["state"]["outcome"] == "fail"
+        assert plan_nodes["p0.e0"]["state"]["outcome"] == "ok"
+
     def test_time_and_outcome_per_node(self, tmp_path):
         _, bundle, view = episode_view(tmp_path)
         nodes = {n["id"]: n for n in pipeline_graph(bundle, view)["nodes"]}

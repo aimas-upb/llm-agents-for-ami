@@ -435,7 +435,10 @@ One `intent` node per plan with its goals, guards and actions:
 `branch` cluster per intent (a node per step, edges labelled `intent`, `context`, `goals`,
 `plan`, `actions`, `result`). Executed actions fan out from their plan's planning node (the
 `plan` index of `execution.actions[]`) and each leads to the reply; a branch with no executed
-action ends at its last step.
+action ends at its last step. The bench numbers `execution.actions[].plan` among the plans that
+have a tree (it runs only those), so with an impossible plan before it, the k-th run plan is not
+`plans[k]`; the graphs read the index that way (a record whose plans have no tree at all is read
+as numbered by position). The same index puts an action's outcome on its node in the plan graph.
 
 - `state`: `{outcome, seconds, seconds_source, step_id}`. `outcome` is `ok`, `warn`, `fail` or
   `impossible`; a context node is `warn` when its scope disagrees with the record. `seconds` is

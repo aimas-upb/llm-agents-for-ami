@@ -6,7 +6,8 @@
  *
  *   segmentation   the intents the request was split into
  *   structuring    the structuring panel (structuring.js) per method
- *   planning       the plan: route, source, outcome, tree, explanation
+ *   planning       the plan: route, source, outcome, explanation, and the plan as a graph
+ *                  (goals -> guards -> actions; the tree's JSON is one tab away)
  *   execution      the action: name, url, parameters, status code
  *   goal_context   the Home context step: its output, and a Graph fold with the home as a
  *                  node-and-edge graph and the part sent for this intent highlighted
@@ -18,6 +19,7 @@
  */
 
 import { badge, details, fmtSec, h, jsonTree, note, table, valueNode } from "./dom.js";
+import { renderPlanGraph, renderPipelineStrip } from "./flowpanel.js";
 import { renderContextGraph } from "./graphpanel.js";
 import { renderCalls } from "./prompts.js";
 import { renderStructuring } from "./structuring.js";
@@ -35,8 +37,31 @@ function intentsTable(intents) {
   ]));
 }
 
+/** The plan as a graph (goals -> guards -> actions, the default view) with the plan tree's JSON
+ *  one tab away; when the graph cannot be drawn the JSON tab opens instead. */
+function planViews(view, step, plan) {
+  const graphPane = renderPlanGraph(view, step, () => show("json"));
+  const panes = { graph: graphPane };
+  if (plan.tree) panes.json = h("div", { hidden: true }, jsonTree(plan.tree, 2));
+  const tabs = h("div", { class: "mini-tabs" });
+  const show = (name) => {
+    if (!panes[name]) return;
+    for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== name;
+    for (const tab of tabs.querySelectorAll(".mini-tab")) tab.classList.toggle("active", tab.dataset.tab === name);
+  };
+  const labels = { graph: "Plan graph", json: "Plan tree (JSON)" };
+  // A plan with no tree (impossible, an error) has only the graph: no tabs to choose between.
+  if (Object.keys(panes).length > 1) {
+    for (const key of Object.keys(panes)) {
+      tabs.append(h("button", { class: `mini-tab${key === "graph" ? " active" : ""}`, "data-tab": key, onclick: () => show(key) }, labels[key]));
+    }
+  }
+  return h("div", { class: "plan-views" }, tabs.children.length ? tabs : null, ...Object.values(panes));
+}
+
 /** The plan of a planning step. `plan` can be null when the record has none for the step. */
-function planBlock(plan) {
+function planBlock(view, step) {
+  const plan = (step.data || {}).plan;
   if (!plan) return note("The record holds no plan for this step.", "warn");
   const root = h("div", { class: "plan" });
   root.append(h("div", { class: "chips" },
@@ -46,7 +71,7 @@ function planBlock(plan) {
     plan.impossible ? badge("impossible", "b-bad") : null,
     ...(plan.devices || []).map((d) => badge(d, "b-mute", "device the plan touches"))));
   if (plan.explanation) root.append(h("p", { class: "quote" }, plan.explanation));
-  if (plan.tree) root.append(h("div", {}, h("b", {}, "Plan tree"), jsonTree(plan.tree, 2)));
+  root.append(planViews(view, step, plan));
   return root;
 }
 
@@ -63,10 +88,10 @@ function actionBlock(action) {
 }
 
 /** What a step of this kind produced, or null when the card has nothing extra to draw. */
-function kindBlock(step) {
+function kindBlock(view, step) {
   switch (step.kind) {
     case "segmentation": return intentsTable((step.data || {}).intents);
-    case "planning": return planBlock((step.data || {}).plan);
+    case "planning": return planBlock(view, step);
     case "execution": return actionBlock((step.data || {}).action);
     case "finish": return step.data && step.data.response
       ? h("p", { class: "quote reply-text" }, step.data.response) : null;
@@ -110,7 +135,7 @@ function stepCard(view, step) {
   if (step.summary) card.append(h("p", { class: "summary" }, step.summary));
   if (step.thought) card.append(h("p", { class: "thought" }, step.thought));
   // 2. What the step produced, drawn by kind; then its input and output as stored.
-  const produced = kindBlock(step);
+  const produced = kindBlock(view, step);
   if (produced) card.append(produced);
   if (step.structuring) card.append(renderStructuring(step.structuring));
   if (step.kind === "goal_context") {
@@ -145,7 +170,7 @@ export function renderSteps(view) {
   if (view.mode === "fallback") {
     root.append(note(`This episode opens as raw JSON: ${view.fallback_reason}. See the Raw tab.`, "warn"));
   }
-  if (view.steps.length) root.append(stepIndex(view.steps));
+  if (view.steps.length) root.append(renderPipelineStrip(view), stepIndex(view.steps));
   root.append(h("div", { class: "timeline-steps" }, view.steps.map((s) => stepCard(view, s))));
   const loose = renderCalls(view, view.unattached_calls,
     `LLM calls that fit no step (${(view.unattached_calls || []).length})`);

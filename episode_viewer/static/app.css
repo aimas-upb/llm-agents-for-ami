@@ -148,7 +148,7 @@ pre.reply { background: #eef6f0; }
   border-radius: 12px; background: #fff; }
 .idx-chip:hover { border-color: var(--accent); }
 .timeline-steps { position: relative; margin-left: 16px; padding-left: 20px; border-left: 3px solid var(--line); }
-.step { position: relative; margin: 0 0 16px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line);
+.step { position: relative; scroll-margin-top: 96px; margin: 0 0 16px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line);
   border-radius: 8px; }
 .step::before { content: ""; position: absolute; left: -31px; top: 18px; width: 11px; height: 11px; border-radius: 50%;
   background: var(--accent); border: 2px solid var(--bg); }
@@ -258,3 +258,15 @@ pre.reply { background: #eef6f0; }
 .gv-slot { margin-top: 6px; }
 @media (max-width: 1000px) { .gv-stage { margin-right: 0; } .gv-side { position: static; width: auto; } }
 .gv-rooms { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: 10px; }
+
+/* -- plan graph and pipeline strip (graph.js, flowpanel.js) ------------------------------------------------- */
+.gv-noside .gv-stage { margin-right: 0; }
+.gv-legend-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 6px 10px; font-size: 12px;
+  border-top: 1px solid var(--line); background: #fafbfc; }
+.gv-legend-title { font-weight: 600; color: var(--mute); }
+.gv-legend-note { margin-left: auto; }
+.flow-strip { margin: 0 0 12px; }
+.flow-strip-head { margin: 0 0 4px; }
+.plan-views .mini-tabs { margin: 4px 0 6px; }
+.step-flash { animation: step-flash 2s ease-out; }
+@keyframes step-flash { 0% { box-shadow: 0 0 0 5px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }

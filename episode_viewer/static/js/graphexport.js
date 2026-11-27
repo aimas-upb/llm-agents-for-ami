@@ -16,6 +16,22 @@ export const KIND_COLORS = {
   home: ["#e5e7eb", "#374151"], room: ["#dbeafe", "#1d4ed8"], device: ["#cffafe", "#0e7490"],
   action: ["#ffedd5", "#c2410c"], property: ["#f3e8ff", "#7e22ce"],
   environment: ["#dcfce7", "#15803d"], variable: ["#fce7f3", "#be185d"],
+  // the plan graph (the pipeline strip is coloured by outcome instead, see OUTCOMES)
+  intent: ["#e5e7eb", "#374151"], goal: ["#dbeafe", "#1d4ed8"], guard: ["#fef9c3", "#a16207"],
+};
+
+/**
+ * What a flow node (plan or pipeline graph) reports as `state.outcome`: a fill and stroke, and a
+ * word for the legend. The outcome is also drawn as a small glyph (see `outcomeGlyph`), so the
+ * colour is never the only carrier.
+ */
+export const OUTCOMES = {
+  ok: { label: "ok", fill: "#dcfce7", stroke: "#15803d" },
+  warn: { label: "warning", fill: "#fef3c7", stroke: "#b45309" },
+  fail: { label: "failed", fill: "#fee2e2", stroke: "#b91c1c" },
+  impossible: { label: "impossible", fill: "#ede9fe", stroke: "#6d28d9" },
+  planned: { label: "planned, not executed", fill: "#f1f5f9", stroke: "#475569" },
+  skipped: { label: "skipped", fill: "#f1f5f9", stroke: "#64748b" },
 };
 
 /** Stroke and dash per edge label. */
@@ -23,7 +39,18 @@ export const EDGE_STYLES = {
   "contains": ["#64748b", ""], "has action": ["#c2410c", ""], "has property": ["#7e22ce", ""],
   "has environment": ["#15803d", ""], "has variable": ["#15803d", ""],
   "acts upon": ["#7e22ce", "4 3"], "affects variable": ["#be185d", "5 3"], "observed by": ["#0e7490", "5 3"],
+  // the plan graph: a goal's predicates (by role), its plan, the order between goals
+  "guard": ["#a16207", ""], "trigger": ["#a16207", ""], "scope": ["#a16207", ""],
+  "recurrence": ["#a16207", ""], "termination": ["#a16207", ""], "filter": ["#a16207", ""],
+  "plan": ["#475569", ""], "then": ["#475569", ""],
+  "after_goal": ["#1d4ed8", "6 3"], "with_goal": ["#1d4ed8", "2 3"],
+  // the pipeline strip
+  "intent": ["#475569", ""], "context": ["#475569", ""], "goals": ["#475569", ""],
+  "actions": ["#475569", ""], "result": ["#475569", ""],
 };
+
+/** The arrowhead colour of the flow graphs (one for all edges: a marker cannot follow its edge). */
+export const ARROW_COLOR = "#475569";
 
 const EDGE_CSS = Object.entries(EDGE_STYLES).map(([label, [color, dash]]) =>
   `.gv-svg .gv-e[data-label="${label}"] .gv-path{stroke:${color};${dash ? `stroke-dasharray:${dash};` : ""}}`
@@ -31,6 +58,9 @@ const EDGE_CSS = Object.entries(EDGE_STYLES).map(([label, [color, dash]]) =>
 
 const KIND_CSS = Object.entries(KIND_COLORS).map(([kind, [fill, stroke]]) =>
   `.gv-svg .gv-k-${kind} .gv-shape{fill:${fill};stroke:${stroke};}`).join("\n");
+
+const OUTCOME_CSS = Object.entries(OUTCOMES).map(([name, { fill, stroke }]) =>
+  `.gv-svg .gv-pl.gv-o-${name} .gv-shape{fill:${fill};stroke:${stroke};stroke-width:1.8;}`).join("\n");
 
 /** The svg's stylesheet (also used by the legend swatches in the side panel). */
 export const SVG_CSS = `
@@ -42,7 +72,15 @@ export const SVG_CSS = `
 .gv-svg .gv-node{cursor:pointer;}
 .gv-svg .gv-node text{fill:#111827;pointer-events:none;}
 .gv-svg .gv-node .gv-sub{fill:#4b5563;font-size:9.5px;}
-.gv-svg .gv-k-home text,.gv-svg .gv-k-room text{font-weight:700;}
+.gv-svg .gv-k-home text,.gv-svg .gv-k-room text,.gv-svg .gv-k-branch text,.gv-svg .gv-k-intent text{font-weight:700;}
+.gv-svg .gv-flow .gv-shape{fill:#fff;stroke:#64748b;}
+.gv-svg .gv-flow .gv-t1{font-size:11.5px;font-weight:600;}
+.gv-svg .gv-k-branch .gv-shape{fill:#f1f5f9;stroke:#94a3b8;}
+.gv-svg .gv-pn.gv-o-fail .gv-shape{stroke:#b91c1c;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-impossible .gv-shape{stroke:#6d28d9;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-warn .gv-shape{stroke:#b45309;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-planned .gv-shape,.gv-svg .gv-pl.gv-o-planned .gv-shape,.gv-svg .gv-pl.gv-o-skipped .gv-shape{stroke-dasharray:4 3;}
+
 .gv-svg .gv-node.gv-dim{opacity:.26;}
 .gv-svg .gv-node.gv-used .gv-shape{stroke:#dc2626;stroke-width:3;}
 .gv-svg .gv-node.gv-sel .gv-shape{stroke:#111827;stroke-width:3.2;}
@@ -62,7 +100,9 @@ export const SVG_CSS = `
 .gv-svg .gv-subtitle{font-size:11.5px;fill:#4b5563;}
 .gv-svg .gv-legend text{font-size:10.5px;fill:#1f2937;}
 ${KIND_CSS}
+${OUTCOME_CSS}
 ${EDGE_CSS}
+.gv-svg .gv-flow.gv-node.gv-sel .gv-shape{stroke:#111827;stroke-width:3.2;}
 `;
 
 /** Make an svg-namespace element: `svgEl("rect", {x: 1}, child, ...)`. */
@@ -79,6 +119,30 @@ export function svgEl(tag, attrs = {}, ...children) {
   return el;
 }
 
+// -- the outcome glyph -------------------------------------------------------------------------------
+
+/**
+ * A 14 px badge for `outcome`, centred on (0, 0) (the caller positions it): a filled disc with a
+ * check (ok), a cross (failed), an exclamation mark (warning), a slashed ring (impossible), or a
+ * hollow disc (planned / skipped). Colours are attributes, so it needs no stylesheet.
+ */
+export function outcomeGlyph(outcome) {
+  const { stroke } = OUTCOMES[outcome] || OUTCOMES.skipped;
+  const hollow = outcome === "planned" || outcome === "skipped" || !OUTCOMES[outcome];
+  const g = svgEl("g", { class: "gv-glyph" },
+    svgEl("circle", { r: 7, fill: hollow ? "#ffffff" : stroke, stroke, "stroke-width": 1.6 }));
+  const line = (d) => svgEl("path", { d, fill: "none", stroke: hollow ? stroke : "#ffffff", "stroke-width": 1.8,
+    "stroke-linecap": "round", "stroke-linejoin": "round" });
+  if (outcome === "ok") g.append(line("M-3.2,0.2 L-1,2.6 L3.4,-2.6"));
+  else if (outcome === "fail") g.append(line("M-2.6,-2.6 L2.6,2.6 M2.6,-2.6 L-2.6,2.6"));
+  else if (outcome === "warn") g.append(line("M0,-3.8 L0,0.6"), svgEl("circle", { cy: 3.1, r: 1, fill: "#ffffff" }));
+  else if (outcome === "impossible") g.append(svgEl("circle", { r: 3.6, fill: "none", stroke: "#ffffff", "stroke-width": 1.5 }),
+    line("M-3.2,3.2 L3.2,-3.2"));
+  else if (outcome === "skipped") g.append(line("M-3,0 L3,0"));
+  else g.append(svgEl("circle", { r: 1.7, fill: stroke }));
+  return g;
+}
+
 // -- the legend as svg --------------------------------------------------------------------------
 
 /** One legend entry as svg at (x, y); returns {el, width}. `item` is {type, ...} (graph.js). */
@@ -90,6 +154,11 @@ function legendEntry(item, x, y) {
     const pill = item.kind === "action" || item.kind === "variable";
     g.append(svgEl("rect", { width: 20, height: 12, rx: pill ? 6 : 2, fill, stroke, "stroke-width": 1.4 }),
       svgEl("text", { x: 26, y: 10 }, item.label));
+    width = 26 + item.label.length * 6 + 14;
+  } else if (item.type === "outcome") {
+    const glyph = outcomeGlyph(item.outcome);
+    glyph.setAttribute("transform", "translate(10,6)");
+    g.append(glyph, svgEl("text", { x: 26, y: 10 }, item.label));
     width = 26 + item.label.length * 6 + 14;
   } else if (item.type === "edge") {
     const [color, dash] = EDGE_STYLES[item.label] || ["#64748b", ""];

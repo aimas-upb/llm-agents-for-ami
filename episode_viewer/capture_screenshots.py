@@ -204,6 +204,19 @@ class Browser:
         if not found:
             raise LookupError(f"nothing to click: {selector}[{index}]")
 
+    def mouse_click(self, selector: str, index: int = 0) -> None:
+        """A real mouse click on the centre of the ``index``-th element matching ``selector``
+        (scrolled into view first), for handlers that listen to pointer events, like the graph's."""
+        centre = self.evaluate(f"""(() => {{ const e = document.querySelectorAll({json.dumps(selector)})[{index}];
+          if (!e) return null; e.scrollIntoView({{block: 'center'}}); const r = e.getBoundingClientRect();
+          return [r.x + r.width / 2, r.y + r.height / 2]; }})()""")
+        if not centre:
+            raise LookupError(f"nothing to click: {selector}[{index}]")
+        time.sleep(0.2)
+        for kind in ("mousePressed", "mouseReleased"):
+            self.call("Input.dispatchMouseEvent", {"type": kind, "x": centre[0], "y": centre[1],
+                                                   "button": "left", "clickCount": 1})
+
 
 # -- scenarios ---------------------------------------------------------------------------------------
 
@@ -461,11 +474,142 @@ def scenario_graph_disagree(s: Shots) -> None:
     graph_shot(s, "graph_disagreement_banner_simulated")
 
 
+# -- the plan graph and the pipeline strip -------------------------------------------------------------------
+
+# A 4-intent episode (one intent impossible, one action failed), a one-plan episode with three goals
+# in an `after_goal` chain, and a two-plan one with a guard (its goals order each other both ways).
+FLOW_MULTI_INTENT = f"{GRAPH_RUN_4}/hb4_mixed_seed_383"
+FLOW_MULTI_GOAL = "homebench/fep.trie-v2-m1/hb3_feasible_seed_39"
+FLOW_TWO_PLANS = "homebench/fep.trie-v2/hb3_feasible_seed_2_fixed"
+STRIP_READY = "document.querySelector('.flow-strip .gv svg .gv-node')"
+PLAN_READY = "document.querySelector('article.kind-planning .plan-graph .gv svg .gv-node')"
+
+
+def mark(s: Shots, selector: str, index: int, name: str) -> str:
+    """Tag the ``index``-th element matching ``selector`` with ``data-shot=name``; return the
+    selector that finds it, so a later shot can clip to exactly that element."""
+    s.browser.evaluate(f"document.querySelectorAll({json.dumps(selector)})[{index}].dataset.shot = {json.dumps(name)}")
+    return f"[data-shot={name}]"
+
+
+def strip_fits(s: Shots) -> None:
+    """Fail when a node of the strip lies outside its stage (a fit made at the wrong width)."""
+    time.sleep(0.6)
+    inside = s.browser.evaluate("""(() => { const st = document.querySelector('.flow-strip .gv-stage').getBoundingClientRect();
+      return [...document.querySelectorAll('.flow-strip .gv-node')].every(n => { const r = n.getBoundingClientRect();
+        return r.left >= st.left - 1 && r.right <= st.right + 1 && r.top >= st.top - 1 && r.bottom <= st.bottom + 1; }); })()""")
+    if not inside:
+        raise RuntimeError("a node of the pipeline strip lies outside its stage")
+
+
+def scenario_flow_pipeline(s: Shots) -> None:
+    """The pipeline strip on a multi-intent episode, then a click that jumps to a step card."""
+    b = s.browser
+    # 1. The strip: 4 lanes, one failed action, one impossible plan.
+    s.open(FLOW_MULTI_INTENT)
+    b.wait_for(STRIP_READY)
+    time.sleep(0.6)
+    nodes = b.evaluate("document.querySelectorAll('.flow-strip .gv-node').length")
+    outcomes = b.evaluate("[...new Set([...document.querySelectorAll('.flow-strip .gv-node')]"
+                          ".map(n => (n.getAttribute('class').match(/gv-o-(\\w+)/) || [])[1]).filter(Boolean))].sort()")
+    if nodes != 21 or outcomes != ["fail", "impossible", "ok"]:
+        raise RuntimeError(f"the strip looks wrong: {nodes} nodes, outcomes {outcomes}")
+    strip_fits(s)
+    s.shot("flow_pipeline_strip_hb4", ".flow-strip")
+    # 2. A click on the planning node of the impossible lane jumps to that planning card (step-11).
+    b.mouse_click(".flow-strip .gv-node[data-id='b2.planning']")
+    b.wait_for("document.querySelector('#step-11.step-flash')")
+    time.sleep(1.4)         # the smooth scroll
+    top = b.evaluate("document.getElementById('step-11').getBoundingClientRect().top")
+    if not 0 <= top <= 220:
+        raise RuntimeError(f"the click did not bring the planning card into view (top = {top})")
+    log.info("click on b2.planning scrolled step-11 to %d px from the top", top)
+    s.shot("flow_pipeline_jump_target", "#step-11")
+    # 3. A one-intent episode and a single-lane multi-goal one: the strip stays readable.
+    s.open(FLOW_MULTI_GOAL)
+    b.wait_for(STRIP_READY)
+    time.sleep(0.6)
+    strip_fits(s)
+    s.shot("flow_pipeline_strip_one_intent", ".flow-strip")
+    # 4. A SimuHome episode (no capture, one action): the same strip.
+    s.open("simuhome/fep.M1-4B/qt2_feasible_seed_16")
+    b.wait_for(STRIP_READY)
+    strip_fits(s)
+    s.shot("flow_pipeline_strip_simuhome", ".flow-strip")
+
+
+def scenario_flow_plan(s: Shots) -> None:
+    """The plan graph in the planning card (default view), the JSON one tab away."""
+    b = s.browser
+    # 1. A multi-goal episode: three goals in an after_goal chain, actions under their goals.
+    s.open(FLOW_MULTI_GOAL)
+    b.wait_for(PLAN_READY)
+    time.sleep(0.6)
+    goals = b.evaluate("document.querySelectorAll('article.kind-planning .gv-nodes .gv-k-goal').length")
+    after = b.evaluate("document.querySelectorAll('article.kind-planning .gv-e[data-label=after_goal]').length")
+    if goals != 3 or after != 2:
+        raise RuntimeError(f"the plan graph looks wrong: {goals} goals, {after} after_goal edges")
+    s.shot("flow_plan_graph_multigoal", "article.kind-planning .plan-views")
+    # 2. The plan tree's JSON is still reachable: its tab shows the tree, the graph hides.
+    b.click("article.kind-planning .mini-tab[data-tab=json]")
+    b.wait_for("document.querySelector('article.kind-planning .plan-views .jt') && "
+               "document.querySelector('article.kind-planning .plan-graph').hidden")
+    s.shot("flow_plan_json_tab", "article.kind-planning .plan-views", max_height=900)
+    # 3. Two plans, a guard predicate, goals ordering each other both ways: one card per plan.
+    s.open(FLOW_TWO_PLANS)
+    b.wait_for(PLAN_READY)
+    time.sleep(0.6)
+    s.shot("flow_plan_graph_guard", mark(s, "article.kind-planning .plan-views", 0, "plan-guard"))
+    # 4. An impossible plan (no tree): its goals only, with the impossible outcome.
+    s.open(FLOW_MULTI_INTENT)
+    b.wait_for(PLAN_READY)
+    time.sleep(0.6)
+    s.shot("flow_plan_graph_impossible", mark(s, "article.kind-planning .plan-views", 2, "plan-impossible"))
+
+
+def export_and_check(s: Shots, name: str, selector: str, expected: int) -> None:
+    """Export the graph under ``selector`` through the component's API as SVG and PNG, check both
+    files, and open the SVG on its own in the browser (no page CSS around it)."""
+    import base64
+    import xml.etree.ElementTree as ET
+    b = s.browser
+    svg_text = b.evaluate(f"document.querySelector({json.dumps(selector)}).graphApi.exportSvg()")
+    png_b64 = b.evaluate(f"""document.querySelector({json.dumps(selector)}).graphApi.exportPng().then(blob => new Promise(done => {{
+      const reader = new FileReader(); reader.onload = () => done(reader.result.split(',')[1]);
+      reader.readAsDataURL(blob); }}))""")
+    svg_path, png_path = s.out / f"{name}.svg", s.out / f"{name}.png"
+    svg_path.parent.mkdir(parents=True, exist_ok=True)
+    svg_path.write_text(svg_text, encoding="utf-8")
+    png_path.write_bytes(base64.b64decode(png_b64))
+    root = ET.fromstring(svg_text.split("?>", 1)[1])
+    nodes = len([e for e in root.iter() if "gv-node" in (e.get("class") or "").split()])
+    arrows = len([e for e in root.iter() if e.tag.endswith("marker")])
+    if nodes != expected or arrows != 1 or not png_path.read_bytes().startswith(b"\x89PNG"):
+        raise RuntimeError(f"{name}: export looks wrong ({nodes} nodes of {expected}, {arrows} arrowheads)")
+    log.info("exported %s (%d nodes) and %s", svg_path.name, nodes, png_path.name)
+    b.navigate(svg_path.as_uri())
+    b.wait_for(f"document.documentElement.tagName === 'svg' && document.querySelectorAll('.gv-node').length === {expected}")
+    s.shot(f"{name}_opened")
+
+
+def scenario_flow_export(s: Shots) -> None:
+    """SVG and PNG export of the pipeline strip and of a plan graph; both files open on their own."""
+    b = s.browser
+    s.open(FLOW_MULTI_INTENT)
+    b.wait_for(STRIP_READY)
+    export_and_check(s, "flow_export_pipeline_hb4", ".flow-strip .gv", 21)
+    s.open(FLOW_MULTI_GOAL)
+    b.wait_for(PLAN_READY)
+    export_and_check(s, "flow_export_plan_multigoal", "article.kind-planning .gv", 7)
+
+
 SCENARIOS: Dict[str, Callable[[Shots], None]] = {
     "selectors": scenario_selectors, "trie": scenario_trie, "genre": scenario_genre,
     "captured": scenario_captured, "other": scenario_other, "walkthrough": scenario_walkthrough,
     "graph": scenario_graph, "graph_panel": scenario_graph_panel, "graph_entries": scenario_graph_entries,
     "graph_export": scenario_graph_export, "graph_disagree": scenario_graph_disagree,
+    "flow_pipeline": scenario_flow_pipeline, "flow_plan": scenario_flow_plan,
+    "flow_export": scenario_flow_export,
 }
 
 
