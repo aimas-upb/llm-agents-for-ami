@@ -785,6 +785,65 @@ def scenario_steps_colour(s: Shots) -> None:
     s.shot("steps_colour_legend", ".steps", max_height=1100)
 
 
+# -- projector sizes -----------------------------------------------------------------------------------------------
+
+PROJECTOR_SIZES = ((1280, 720), (1920, 1080))
+
+
+def viewport_shot(s: Shots, name: str, width: int, height: int, scroll_to: Optional[str] = None) -> None:
+    """Write ``<out>/<name>.png`` of exactly one ``width`` x ``height`` screen, as a projector shows it
+    (the page scrolled so ``scroll_to``, a selector, is at the top of the screen)."""
+    b = s.browser
+    b.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height,
+                                                  "deviceScaleFactor": 1, "mobile": False})
+    b.evaluate(f"document.querySelector({json.dumps(scroll_to)}).scrollIntoView({{block: 'start'}})"
+               if scroll_to else "window.scrollTo(0, 0)")
+    time.sleep(0.5)
+    import base64
+    data = b.call("Page.captureScreenshot", {"format": "png"})["data"]
+    (s.out / f"{name}.png").write_bytes(base64.b64decode(data))
+    log.info("wrote %s.png", name)
+
+
+def label_px(s: Shots, scope: str) -> float:
+    """The smallest rendered height (px) of a text label inside the diagram ``scope`` (a selector)."""
+    return float(s.browser.evaluate(f"""Math.min(...[...document.querySelector({json.dumps(scope)})
+      .querySelectorAll('svg text')].filter(t => t.getBoundingClientRect().width > 0)
+      .map(t => t.getBoundingClientRect().height))"""))
+
+
+def scenario_projector(s: Shots) -> None:
+    """The pipeline strip, a context graph, a plan graph and the waterfall at 1280x720 and 1920x1080:
+    the page must not overflow sideways, and each is shot as one screen. The smallest label size is
+    logged, not asserted: the strip's labels are about 7 px at 1280 wide (11-12 px at 1920)."""
+    b = s.browser
+    out = s.out
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        for width, height in PROJECTOR_SIZES:
+            tag = f"projector_{width}x{height}"
+            b.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height,
+                                                          "deviceScaleFactor": 1, "mobile": False})
+            for route, ready, scope, label, scroll in (
+                    (FLOW_MULTI_INTENT, STRIP_READY, ".flow-strip", "pipeline", None),
+                    (FLOW_MULTI_GOAL, PLAN_READY, "article.kind-planning .plan-graph", "plan", "article.kind-planning .plan-graph"),
+                    (TIMING_MEASURED, f"document.querySelector({json.dumps(TIMING_READY)})", ".tw", "timing", ".timing")):
+                s.open(route, ready="body")
+                b.wait_for(ready)
+                time.sleep(0.6)
+                expect(b.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),
+                       f"{label} at {width}px: the page overflows sideways")
+                log.info("%s at %dx%d: smallest label %.1f px", label, width, height, label_px(s, scope))
+                viewport_shot(s, f"{tag}_{label}", width, height, scroll)
+            open_graph(s, GRAPH_HB4, "compact", 2)
+            expect(b.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),
+                   f"context graph at {width}px: the page overflows sideways")
+            log.info("context graph at %dx%d: smallest label %.1f px", width, height, label_px(s, ".home .gv"))
+            viewport_shot(s, f"{tag}_context_graph", width, height, ".home .gv-wrap")
+    finally:
+        b.call("Emulation.clearDeviceMetricsOverride")
+
+
 SCENARIOS: Dict[str, Callable[[Shots], None]] = {
     "selectors": scenario_selectors, "trie": scenario_trie, "genre": scenario_genre,
     "captured": scenario_captured, "other": scenario_other, "walkthrough": scenario_walkthrough,
@@ -794,7 +853,7 @@ SCENARIOS: Dict[str, Callable[[Shots], None]] = {
     "flow_export": scenario_flow_export,
     "slots": scenario_slots, "trie_candidates": scenario_trie_candidates, "timing": scenario_timing,
     "timing_export": scenario_timing_export, "home_rooms": scenario_home_rooms,
-    "steps_colour": scenario_steps_colour,
+    "steps_colour": scenario_steps_colour, "projector": scenario_projector,
 }
 
 

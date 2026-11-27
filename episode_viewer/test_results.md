@@ -1,5 +1,9 @@
 # Episode Replay Viewer backend: test results
 
+> Snapshot of the MVP (2026-11-26, 92 viewer tests). The v2 suite (257 tests: viewer, trace, graph
+> endpoint, dump, context adapters, meta check, waterfall layout) and its walkthrough are in
+> `work/reports/walkthrough_report.md`.
+
 Run: 2026-11-26 09:16  |  repo HEAD 6960c49f (branch ami-hmas-semantic-fep); the working tree also holds other sessions' uncommitted changes
 Python: Python 3.12.15, the ami-agents conda env's python.exe called directly (the conda wrapper is not on PATH in this shell)
 

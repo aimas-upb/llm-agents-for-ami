@@ -15,6 +15,10 @@ conda run -n ami-agents python -m episode_viewer.server --no-browser # just serv
 conda run -n ami-agents python -m episode_viewer.server --port 8771
 ```
 
+On a machine without conda use the repo's `venv` (`venv\Scripts\python.exe -m episode_viewer.server`).
+After pulling or editing backend code, restart the server (static files are read from disk, so a
+browser reload is enough for frontend changes; the backend is not reloaded).
+
 The page is at <http://127.0.0.1:8770/> (localhost only). It reads `tests/homebench/results/harness/`,
 `tests/homebench/results/capture_validation/` (the captured re-runs) and
 `tests/simuhome/bench/results/`; see `backend_api.md` section 1 for the environment variables that
@@ -180,7 +184,8 @@ Presentation only: `stepviews.py` / `structuring.py` output shapes did not chang
 
 Limits: the waterfall of an uncaptured run places nested steps by assumption (said on the page);
 the meter books no time for the home-context step, so it has no row (the pipeline strip says "not
-timed"); the waterfall has no zoom (the export is the same figure); checked in headless Edge at 1500 px, not on a projector, Firefox or Safari.
+timed"); the waterfall has no zoom (the export is the same figure). Sizes on a projector: see
+"Projector sizes" below.
 
 ## Tests and screenshots
 
@@ -194,7 +199,13 @@ timed"); the waterfall has no zoom (the export is the same figure); checked in h
   `walkthrough` takes the `wt_*` shots of `work/reports/walkthrough_report.md`. The scenarios of the
   readability fixes are `slots`, `trie_candidates`, `timing`, `timing_export`, `home_rooms` and
   `steps_colour`; they assert what they draw (rows shown, no double counting, the dining room matched,
-  six step colours, exports that parse and open).
+  six step colours, exports that parse and open). `projector` shoots one screen each at 1280x720 and
+  1920x1080 and fails if the page overflows sideways (see "Projector sizes").
+- Whole viewer + trace suite (257 tests at the v2 walkthrough, 2026-11-27):
+  `pytest tests/unit/test_episode_viewer.py test_episode_trace.py test_graph_view.py test_graph_dump.py
+  test_context_graph.py test_meta_check.py test_waterfall_js.py` (about 4.5 minutes; the
+  `test_graph_*` ones read the real dump cache and skip when it is absent; `test_waterfall_js.py`
+  skips without node).
 - `tests/unit/test_waterfall_js.py` runs the waterfall's layout (`waterfall.js`, pure logic) under node:
   nesting by name and by `within`, measured and reconstructed placement, cached steps, unmatched calls.
 
@@ -281,10 +292,36 @@ Exports: `screenshots/flow_export_pipeline_hb4.svg` / `.png` and `screenshots/fl
 - The plan graph is per planning card (one plan), not one picture of the whole episode; a card is
   matched to its plan by the intent text (the n-th planning step of a text takes the n-th plan of
   that text), and says so when it cannot match.
-- The timing waterfall and the other readability fixes are not part of the graphs and are still to do.
 - A sent part over many rooms or a detailed room with ~100 nodes is small at the opening zoom: use
   "Zoom to", the intent chips and the wheel.
-- Checked in Edge (headless) only.
+- Checked in Edge (headless) only; not in Firefox or Safari.
+- Not done in v2: GENRE / XGrammar capture on fep (roadmap 7.7) and the hand-picked meeting
+  episodes (7.8); both are listed with the rest in `work/reports/walkthrough_report.md`, section 9.
+
+## Projector sizes
+
+Looked at in headless Edge at 1280x720 and 1920x1080 on six episodes (`work/reports/walkthrough_report.md`,
+section 4). Nothing overflows sideways and every diagram opens and exports at both sizes, but the
+diagrams are drawn to fit the column, so their text shrinks with the window:
+
+| diagram | smallest label at 1280 wide | at 1920 wide |
+|---|---|---|
+| timing waterfall | 12 px | 16 px |
+| pipeline strip (4 intents) | 7 px | 11 px |
+| plan graph (3 goals) | 6 px | 14 px |
+| context graph, 3 rooms sent, compact | 5 px | 11 px |
+
+At 1920x1080 the smallest label is 11 px or more; at 1280x720 only the waterfall keeps 12 px, and
+the others are small (the layout is still readable on a laptop screen, not tried on a real
+projector). For those, present at 1920 wide, zoom the diagram (wheel, "Zoom to", "Fit"), or show
+the exported SVG (full size, opens on its own). Shots of one screen each: `projector_<size>_*.png`.
+
+![pipeline 1920](screenshots/projector_1920x1080_pipeline.png)
+![pipeline 1280](screenshots/projector_1280x720_pipeline.png)
+![context graph 1920](screenshots/projector_1920x1080_context_graph.png)
+![context graph 1280](screenshots/projector_1280x720_context_graph.png)
+![plan graph 1920](screenshots/projector_1920x1080_plan.png)
+![waterfall 1920](screenshots/projector_1920x1080_timing.png)
 
 **Readability fixes** (scenarios `slots`, `trie_candidates`, `timing`, `home_rooms`, `steps_colour`):
 changed slots first and the toggle; the top 5 trie candidates with bars, then all 20; the waterfall of

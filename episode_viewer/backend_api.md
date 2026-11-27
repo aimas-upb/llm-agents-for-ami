@@ -19,10 +19,17 @@ conda run -n ami-agents python -m episode_viewer.server            # http://127.
 conda run -n ami-agents python -m episode_viewer.server --port 8771
 ```
 
+On the laptop this repo is developed on there is no conda; its `venv` is used instead
+(`venv\Scripts\python.exe -m episode_viewer.server`). A viewer left running from before a code
+change keeps serving the old backend (a `graph` route added later answers 404): restart it.
+
 Interactive docs at `/docs`. It binds to localhost only. Defaults read
-`tests/homebench/results/harness/` and `tests/simuhome/bench/results/` (run roots), and
-`tests/homebench/ecai400/` and `../SimuHome/data/benchmark` (benchmarks, for the initial home).
-Override with environment variables (comma-separated for roots):
+`tests/homebench/results/harness/`, `tests/homebench/results/capture_validation/` (the captured
+re-runs) and `tests/simuhome/bench/results/` (run roots), and `tests/homebench/ecai400/` and
+`../SimuHome/data/benchmark` (benchmarks, for the initial home). The rebuilt-home dump cache
+(section 6.1) is not a run root: `tests/homebench/results/graphs/ecai400/` and
+`tests/simuhome/results/graphs/`, both git-ignored. Override with environment variables
+(comma-separated for roots):
 
 | variable | meaning |
 |---|---|
@@ -34,8 +41,8 @@ Override with environment variables (comma-separated for roots):
 | `EPISODE_VIEWER_SIMUHOME_GRAPHS` | dump cache of rebuilt SimuHome homes (section 6.1) |
 
 `GET /api/health` shows the folders in use and whether they exist. Capture folders outside the
-default roots (for example `tests/homebench/results/capture_validation/`) are shown by adding
-them to `EPISODE_VIEWER_HOMEBENCH_RESULTS`.
+default roots are shown by adding them to `EPISODE_VIEWER_HOMEBENCH_RESULTS` (setting it replaces
+the defaults, so list `harness/` and `capture_validation/` too).
 
 Identifiers in URLs: `{suite}` is `homebench` or `simuhome`; `{run}` is the run folder name
 (`fep.trie-v2-m1`, `rerun.homebench.ecai.M3`); `{episode}` is the file stem
