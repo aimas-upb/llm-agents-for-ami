@@ -16,6 +16,9 @@ Worked example::
     python -m episode_viewer.scope_check --run fep.trie-v2-m1
     # prints the agreement table and writes <run>.scope_check.json beside --out
 
+    python -m episode_viewer.scope_check --suite simuhome --run fep.M3
+    # SimuHome: only the episodes whose graph is in the cache are compared
+
 The goal's route (``with_properties``) is not stored in the record; it is re-derived from
 the intent's qualifiers with ``goal_routing.route_goal``, the same function the agent used,
 pairing the i-th ``env_goal_context`` step with the i-th intent.
@@ -41,7 +44,7 @@ from ami_agents.agents.env_explorer.utils.actuation_context import (
 )
 from ami_agents.agents.env_explorer.utils.state_resolution import load_vocabulary
 from ami_agents.agents.user_assistant.utils.goal_routing import route_goal
-from episode_viewer.config import HOMEBENCH, ViewerConfig
+from episode_viewer.config import HOMEBENCH, SIMUHOME, ViewerConfig
 from episode_viewer.graph_dump import DEFAULT_MODE, default_out
 from episode_viewer.index import resolve_run_dir
 
@@ -56,11 +59,20 @@ AGREE_ORDER = "agree (list order only)"
 AGREEING = ("agree", AGREE_ORDER)
 
 
-def load_graph(cache: Path, home_key: str, mode: str) -> Graph:
-    """The rebuilt graph of ``home_key`` in ``mode`` with the vocabulary added, as the
-    EnvExplorer sees it (``discovered_graph`` ends with ``load_vocabulary``)."""
-    graph = Graph().parse(str(cache / f"{home_key}.{mode}.ttl"), format="turtle")
+def load_graph(cache: Path, home_key: str, mode: Optional[str]) -> Graph:
+    """The rebuilt graph of ``home_key`` in ``mode`` (None for a suite without modes, whose
+    file is ``<home_key>.ttl``) with the vocabulary added, as the EnvExplorer sees it
+    (``discovered_graph`` ends with ``load_vocabulary``)."""
+    name = f"{home_key}.{mode}.ttl" if mode else f"{home_key}.ttl"
+    graph = Graph().parse(str(cache / name), format="turtle")
     return load_vocabulary(graph)
+
+
+def record_paths(run_dir: Path, suite_name: str) -> List[Path]:
+    """The episode records of a run folder: ``hb*.json`` (HomeBench) or ``qt*.json``
+    (SimuHome), without the ``.eval.json`` files."""
+    prefix = "hb" if suite_name == HOMEBENCH else "qt"
+    return [p for p in sorted(run_dir.glob(f"{prefix}*.json")) if not p.name.endswith(".eval.json")]
 
 
 def goal_steps(record: Dict[str, Any]) -> Iterator[Tuple[int, Dict[str, Any], Optional[Dict[str, Any]]]]:
@@ -135,25 +147,31 @@ def cause_of(diff: Dict[str, Tuple[Any, Any]]) -> str:
 
 
 def check_run(config: ViewerConfig, run: str, cache: Path, benchmark: Path,
-              mode: str = DEFAULT_MODE) -> Dict[str, Any]:
+              mode: Optional[str] = DEFAULT_MODE,
+              suite_name: str = HOMEBENCH) -> Dict[str, Any]:
     """Compare every ``env_goal_context`` step of ``run`` with the recomputed scope.
 
     Returns ``{run, commit, episodes, steps, agree, rate, causes, rules, rows}``; ``rows``
     holds one entry per step with the differing fields (empty when it agrees).
+
+    For SimuHome (``suite_name="simuhome"``, ``mode=None``) every episode has a graph of its
+    own (``<episode>.ttl``) and only the episodes with a graph in ``cache`` are compared;
+    ``episodes_without_graph`` counts the others. A HomeBench run needs every home's graph.
     """
     from tests.simuhome.bench.suites import get_suite
-    suite = get_suite(HOMEBENCH)
-    run_dir = resolve_run_dir(config, HOMEBENCH, run)
+    suite = get_suite(suite_name)
+    run_dir = resolve_run_dir(config, suite_name, run)
     run_json = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     graphs: Dict[str, Graph] = {}
     rows: List[Dict[str, Any]] = []
-    episodes = 0
-    for path in sorted(run_dir.glob("hb*.json")):
-        if path.name.endswith(".eval.json"):
+    episodes = without_graph = 0
+    for path in record_paths(run_dir, suite_name):
+        home = suite.home_key(benchmark, path.stem) if suite.home_key else path.stem
+        if suite_name != HOMEBENCH and not (cache / f"{home}.ttl").is_file():
+            without_graph += 1
             continue
         record = json.loads(path.read_text(encoding="utf-8"))
         episodes += 1
-        home = suite.home_key(benchmark, path.stem)
         if home not in graphs:
             graphs[home] = load_graph(cache, home, mode)
         for index, step, intent in goal_steps(record):
@@ -173,8 +191,8 @@ def check_run(config: ViewerConfig, run: str, cache: Path, benchmark: Path,
     agree = sum(1 for r in rows if r["cause"] in AGREEING)
     exact = sum(1 for r in rows if r["cause"] == "agree")
     return {
-        "run": run, "commit": run_json.get("commit"), "episodes": episodes,
-        "steps": len(rows), "agree": agree, "agree_exact": exact,
+        "run": run, "suite": suite_name, "commit": run_json.get("commit"), "episodes": episodes,
+        "episodes_without_graph": without_graph, "steps": len(rows), "agree": agree, "agree_exact": exact,
         "rate": round(agree / len(rows), 4) if rows else None,
         "causes": dict(Counter(r["cause"] for r in rows).most_common()),
         "rules": _rule_table(rows), "rows": rows,
@@ -194,22 +212,29 @@ def _rule_table(rows: List[Dict[str, Any]]) -> Dict[str, Dict[str, int]]:
 def main(argv: Optional[List[str]] = None) -> int:
     """CLI: see the module docstring."""
     parser = argparse.ArgumentParser(description="Scope agreement on the rebuilt graphs.")
-    parser.add_argument("--run", nargs="+", default=["fep.trie-v2-m1"])
+    parser.add_argument("--suite", choices=(HOMEBENCH, SIMUHOME), default=HOMEBENCH)
+    parser.add_argument("--run", nargs="+", default=None,
+                        help="default: fep.trie-v2-m1 (HomeBench); required for SimuHome")
     parser.add_argument("--cache", type=Path, default=None)
     parser.add_argument("--benchmark", type=Path, default=None)
     parser.add_argument("--out", type=Path, default=None, help="folder for the JSON results")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
     logging.getLogger("ami_agents").setLevel(logging.WARNING)
+    if args.run is None:
+        if args.suite == SIMUHOME:
+            parser.error("--run is required for --suite simuhome")
+        args.run = ["fep.trie-v2-m1"]
 
     from tests.simuhome.bench.suites import get_suite
     config = ViewerConfig.from_env()
-    benchmark = args.benchmark or config.benchmark(HOMEBENCH)
-    cache = args.cache or default_out(get_suite(HOMEBENCH), benchmark)
+    benchmark = args.benchmark or config.benchmark(args.suite)
+    cache = args.cache or default_out(get_suite(args.suite), benchmark)
     out = args.out or cache
     out.mkdir(parents=True, exist_ok=True)
+    mode = DEFAULT_MODE if args.suite == HOMEBENCH else None
     for run in args.run:
-        result = check_run(config, run, cache, benchmark)
+        result = check_run(config, run, cache, benchmark, mode, args.suite)
         (out / f"{run}.scope_check.json").write_text(
             json.dumps(result, indent=1, default=str), encoding="utf-8")
         LOGGER.info("%-34s commit %s  %d/%d steps agree (%.1f%%)  %s", run, result["commit"],

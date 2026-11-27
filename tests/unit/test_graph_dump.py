@@ -7,6 +7,9 @@ even when a crawl fails, and that one failing home does not end the batch.
 """
 
 import json
+import os
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -104,3 +107,80 @@ def test_default_cache_is_outside_every_run_root(tmp_path):
         out = graph_dump.default_out(suite_obj, tmp_path / "ecai400").resolve()
         assert out.name in ("ecai400", "graphs")
         assert all(root.resolve() not in (out, *out.parents) for root in roots)
+
+
+# -- the Windows signal shim and the worker timings (SimuHome) --------------------------------
+
+
+def _named(name):
+    return SimpleNamespace(name=name, environment=False, worker_cls=FakeWorker)
+
+
+def test_the_shim_is_on_pythonpath_for_simuhome_without_the_posix_calls(monkeypatch):
+    monkeypatch.delattr(graph_dump.signal, "pthread_sigmask", raising=False)
+    monkeypatch.setenv("PYTHONPATH", "keep")
+    with graph_dump._windows_signal_shim(_named("simuhome")) as needed:
+        assert needed
+        first, _, rest = os.environ["PYTHONPATH"].partition(os.pathsep)
+        assert first == str(graph_dump.SHIM_DIR) and rest == "keep"
+    assert os.environ["PYTHONPATH"] == "keep"
+
+
+def test_the_shim_removes_pythonpath_it_added(monkeypatch):
+    monkeypatch.delattr(graph_dump.signal, "pthread_sigmask", raising=False)
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    with graph_dump._windows_signal_shim(_named("simuhome")):
+        assert os.environ["PYTHONPATH"] == str(graph_dump.SHIM_DIR)
+    assert "PYTHONPATH" not in os.environ
+
+
+def test_the_shim_is_restored_even_when_the_body_raises(monkeypatch):
+    monkeypatch.delattr(graph_dump.signal, "pthread_sigmask", raising=False)
+    monkeypatch.setenv("PYTHONPATH", "keep")
+    with pytest.raises(RuntimeError):
+        with graph_dump._windows_signal_shim(_named("simuhome")):
+            raise RuntimeError("worker failed")
+    assert os.environ["PYTHONPATH"] == "keep"
+
+
+def test_no_shim_for_homebench_or_where_the_calls_exist(monkeypatch):
+    monkeypatch.setenv("PYTHONPATH", "keep")
+    monkeypatch.delattr(graph_dump.signal, "pthread_sigmask", raising=False)
+    with graph_dump._windows_signal_shim(_named("homebench")) as needed:
+        assert not needed and os.environ["PYTHONPATH"] == "keep"
+    monkeypatch.setattr(graph_dump.signal, "pthread_sigmask", lambda *a: None, raising=False)
+    with graph_dump._windows_signal_shim(_named("simuhome")) as needed:
+        assert not needed and os.environ["PYTHONPATH"] == "keep"
+
+
+def test_the_shim_module_supplies_the_two_calls_in_a_fresh_interpreter():
+    code = ("import signal;"
+            "assert hasattr(signal,'pthread_sigmask') and hasattr(signal,'sigwaitinfo');"
+            "assert hasattr(signal,'SIG_BLOCK');"
+            "signal.pthread_sigmask(signal.SIG_BLOCK,{signal.SIGTERM,signal.SIGINT})")
+    env = {**os.environ, "PYTHONPATH": str(graph_dump.SHIM_DIR)}
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
+                          check=False, cwd=os.path.dirname(sys.executable))
+    assert done.returncode == 0, done.stderr
+
+
+def test_worker_start_and_stop_seconds_reach_the_manifest(tmp_path):
+    needs = [Need("qt1_feasible_seed_1", "qt1_feasible_seed_1", None)]
+    seconds = {}
+    results, stopped = dump_suite(suite(False), tmp_path, needs, tmp_path / "out", worker_seconds=seconds)
+    assert set(seconds) == {"start", "stop"} and all(v >= 0 for v in seconds.values())
+    path = write_manifest(tmp_path / "out", "simuhome", tmp_path, needs, results, stopped, 1.0,
+                          seconds)
+    assert json.loads(path.read_text(encoding="utf-8"))["worker_seconds"] == seconds
+
+
+def test_a_worker_that_moved_to_fresh_ports_is_checked_on_both(tmp_path, monkeypatch):
+    class Moving(FakeWorker):
+        def load(self, name):
+            self.shtd_port = 2  # as SimuHome's SHTD retry does
+            super().load(name)
+    probed = []
+    monkeypatch.setattr(graph_dump, "_port_open", lambda port: probed.append(port) or False)
+    fake = SimpleNamespace(name="fake", environment=False, worker_cls=Moving)
+    dump_suite(fake, tmp_path, [Need("a", "a", None)], tmp_path / "out")
+    assert sorted(set(probed)) == [1, 2]

@@ -27,6 +27,16 @@ Worked example (HomeBench: the homes and modes the in-scope runs use, all of the
     # -> tests/homebench/results/graphs/ecai400/home<N>.on.ttl   + manifest.json
     # stderr: one line per home with seconds, triples and bytes
 
+SimuHome (one graph per episode, no modes; ``--only`` takes episode names)::
+
+    python -m episode_viewer.graph_dump --suite simuhome --only qt1_feasible_seed_1
+    # -> tests/simuhome/results/graphs/qt1_feasible_seed_1.ttl   + manifest.json
+
+On Windows SimuHome's simulator launcher cannot start (it calls POSIX-only ``signal``
+functions); the tool starts it with ``episode_viewer/win_shim`` on ``PYTHONPATH``, which
+supplies stand-ins in the child process only, and logs that it did. Two runs that write to
+one folder overwrite each other's ``manifest.json``: give parallel runs their own ``--out``.
+
 ``--list`` prints the homes x modes the runs need and stops without starting anything.
 The cache is next to the results, outside every run folder and run root, and ignored by
 git (``tests/homebench/results/`` is). Nothing here writes into a run folder.
@@ -38,13 +48,16 @@ import argparse
 import asyncio
 import json
 import logging
+import os
+import signal
 import socket
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 if __package__ in {None, ""}:  # allow `python episode_viewer/graph_dump.py`
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -60,6 +73,7 @@ from episode_viewer.index import list_experiments, resolve_run_dir
 LOGGER = logging.getLogger("graph_dump")
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SHIM_DIR = Path(__file__).resolve().parent / "win_shim"
 MANIFEST = "manifest.json"
 LABEL = "rebuilt with the current code"
 # HomeBench has the environment option; an absent setting means the code's default.
@@ -187,35 +201,82 @@ def _port_open(port: int) -> bool:
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
+@contextmanager
+def _windows_signal_shim(suite: Any) -> Iterator[bool]:
+    """Yield True while ``win_shim`` is on ``PYTHONPATH`` of the workers started inside.
+
+    SimuHome's simulator launcher calls ``signal.pthread_sigmask`` / ``sigwaitinfo``, which
+    Windows lacks, so the worker cannot start there as shipped. The shim
+    (``episode_viewer/win_shim/sitecustomize.py``) supplies no-op stand-ins in the child
+    process only; no worker file is changed. Used only for SimuHome and only on a platform
+    without the calls; ``PYTHONPATH`` is restored on exit.
+    """
+    needed = suite.name == SIMUHOME and not hasattr(signal, "pthread_sigmask")
+    previous = os.environ.get("PYTHONPATH")
+    if needed:
+        os.environ["PYTHONPATH"] = os.pathsep.join(
+            [str(SHIM_DIR)] + ([previous] if previous else []))
+        LOGGER.info("windows: starting the simulator with the signal shim %s", SHIM_DIR)
+    try:
+        yield needed
+    finally:
+        if needed:
+            if previous is None:
+                os.environ.pop("PYTHONPATH", None)
+            else:
+                os.environ["PYTHONPATH"] = previous
+
+
 def dump_suite(suite: Any, benchmark: Path, needs: Sequence[Need], out: Path,
-               base: str = DEFAULT_BASE) -> Tuple[List[Dumped], bool]:
+               base: str = DEFAULT_BASE,
+               worker_seconds: Optional[Dict[str, float]] = None) -> Tuple[List[Dumped], bool]:
     """Dump every ``Need``; returns ``(results, servers_stopped)``.
 
     One worker per mode, started through ``suite.worker_cls`` exactly as the bench does,
     stopped in ``finally``. ``servers_stopped`` is True when no worker port still answers
-    after the stop (the engine and the TD server were both reaped).
+    after the stop (the engine and the TD server were both reaped). When
+    ``worker_seconds`` is given it receives ``start`` and ``stop`` (summed over the workers).
     """
     out.mkdir(parents=True, exist_ok=True)
     results: List[Dumped] = []
     ports: List[int] = []
-    for mode in sorted({n.mode for n in needs}, key=lambda m: m or ""):
-        extra = {"environment": mode} if suite.environment else {}
-        worker = suite.worker_cls(benchmark=benchmark, worker_id=0, **extra)
-        ports += [p for p in (getattr(worker, "sim_port", None),
-                              getattr(worker, "shtd_port", None)) if p]
-        try:
-            worker.start()
-            for need in (n for n in needs if n.mode == mode):
-                results.append(dump_one(worker, need, benchmark, out, base))
-        finally:
-            worker.stop()
+    seconds = worker_seconds if worker_seconds is not None else {}
+    seconds.update(start=0.0, stop=0.0)
+    with _windows_signal_shim(suite):
+        for mode in sorted({n.mode for n in needs}, key=lambda m: m or ""):
+            extra = {"environment": mode} if suite.environment else {}
+            worker = suite.worker_cls(benchmark=benchmark, worker_id=0, **extra)
+            try:
+                begun = time.perf_counter()
+                worker.start()
+                seconds["start"] += round(time.perf_counter() - begun, 2)
+                for need in (n for n in needs if n.mode == mode):
+                    results.append(dump_one(worker, need, benchmark, out, base))
+            finally:
+                # Both the first ports and the ones now held: a retry moves a worker to
+                # fresh ports (SimuHome's SHTD start does), and the old ones must be free too.
+                ports += _worker_ports(worker)
+                begun = time.perf_counter()
+                worker.stop()
+                seconds["stop"] += round(time.perf_counter() - begun, 2)
     time.sleep(1.0)
-    return results, not any(_port_open(p) for p in set(ports) if p)
+    return results, not any(_port_open(p) for p in set(ports))
+
+
+def _worker_ports(worker: Any) -> List[int]:
+    """The engine / simulator and TD server ports ``worker`` holds now."""
+    return [p for p in (getattr(worker, "sim_port", None),
+                        getattr(worker, "shtd_port", None)) if p]
 
 
 def write_manifest(out: Path, suite_name: str, benchmark: Path, needs: Sequence[Need],
-                   results: Sequence[Dumped], stopped: bool, wall: float) -> Path:
-    """``out/manifest.json``: the label, the commit, per-file timings and the totals."""
+                   results: Sequence[Dumped], stopped: bool, wall: float,
+                   worker_seconds: Optional[Dict[str, float]] = None) -> Path:
+    """``out/manifest.json``: the label, the commit, per-file timings and the totals.
+
+    ``worker_seconds`` (``start`` / ``stop``, from ``dump_suite``) is kept apart from the
+    per-graph times: a worker starts once per run, not once per graph.
+    """
     done = [r for r in results if r.error is None]
     manifest = {
         "label": LABEL,
@@ -225,6 +286,7 @@ def write_manifest(out: Path, suite_name: str, benchmark: Path, needs: Sequence[
         "worktree_dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
         "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "servers_stopped": stopped,
+        "worker_seconds": worker_seconds or {},
         "totals": {
             "graphs": len(done), "failed": len(results) - len(done),
             "seconds_sum": round(sum(r.seconds or 0 for r in done), 1),
@@ -293,9 +355,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     out = args.out or default_out(suite, Path(benchmark))
     started = time.perf_counter()
-    results, stopped = dump_suite(suite, Path(benchmark), needs, out, args.base.rstrip("/"))
+    worker_seconds: Dict[str, float] = {}
+    results, stopped = dump_suite(suite, Path(benchmark), needs, out, args.base.rstrip("/"),
+                                  worker_seconds)
     path = write_manifest(out, args.suite, Path(benchmark), needs, results, stopped,
-                          time.perf_counter() - started)
+                          time.perf_counter() - started, worker_seconds)
     LOGGER.info("manifest %s; servers stopped: %s", path, stopped)
     return 0 if stopped and all(r.error is None for r in results) else 1
 
