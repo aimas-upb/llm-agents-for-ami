@@ -1,0 +1,1043 @@
+{
+  "schema_version": 1,
+  "runs": [
+    {
+      "label": "gpt-5-mini",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/homebench.ecai.gpt-5-mini",
+      "family": "HB-FREE",
+      "description": "gpt-5-mini on every step (OpenAI API), free decoding",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "gpt5m"
+      },
+      "models": {
+        "segmentation": "gpt-5-mini",
+        "structuring": "gpt-5-mini",
+        "planning": "gpt-5-mini",
+        "profiling": "gpt-5-mini",
+        "guarding": "gpt-5-mini",
+        "response": "gpt-5-mini",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "openai",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "openai_api",
+        "gpu": null,
+        "partition": null
+      },
+      "jobs": [],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "gpt-5-nano",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/homebench.ecai.gpt-5-nano",
+      "family": "HB-FREE",
+      "description": "gpt-5-nano on every step (OpenAI API), free decoding",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "gpt5n"
+      },
+      "models": {
+        "segmentation": "gpt-5-nano",
+        "structuring": "gpt-5-nano",
+        "planning": "gpt-5-nano",
+        "profiling": "gpt-5-nano",
+        "guarding": "gpt-5-nano",
+        "response": "gpt-5-nano",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "openai",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "openai_api",
+        "gpu": null,
+        "partition": null
+      },
+      "jobs": [],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "M1",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/homebench.ecai.M1",
+      "family": "HB-FREE",
+      "description": "M1 on the laptop: structuring Qwen3-8B, free decoding",
+      "label_source": "hand_decided",
+      "keys": {
+        "experiments_summary": "M1",
+        "timing_analysis": "M1"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "Qwen3-8B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "Qwen3-8B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "laptop",
+        "gpu": "RTX 4070 SUPER",
+        "partition": null
+      },
+      "jobs": [],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": "Bare 'M1' is used for two runs: experiments_summary.py (the published tables) and timing_analysis.py name this folder M1, curated_selection.py names fep.m1 M1. The registry follows the published tables; fep.m1 is 'M1-fep' (its experiments_summary key M1F, its curated_selection key M1)."
+    },
+    {
+      "label": "M2",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/homebench.ecai.M2",
+      "family": "HB-FREE",
+      "description": "M2 on the laptop: structuring Qwen3-8B, planner and response Qwen3-4B",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "M2"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "Qwen3-8B",
+        "planning": "Qwen3-4B",
+        "profiling": "Qwen3-8B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen3-4B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "laptop",
+        "gpu": "RTX 4070 SUPER",
+        "partition": null
+      },
+      "jobs": [],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "M4",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/homebench.ecai.M4",
+      "family": "HB-FREE",
+      "description": "M4 on the laptop: structuring DeepSeek-R1-7B, planner and response Qwen3-4B",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "M4"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "DeepSeek-R1-Distill-Qwen-7B",
+        "planning": "Qwen3-4B",
+        "profiling": "DeepSeek-R1-Distill-Qwen-7B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen3-4B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "laptop",
+        "gpu": "RTX 4070 SUPER",
+        "partition": null
+      },
+      "jobs": [],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "M3-laptop",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/homebench.ecai.M3",
+      "family": "HB-FREE",
+      "description": "M3 on the laptop: structuring DeepSeek-R1-7B, free decoding",
+      "label_source": "hand_decided",
+      "keys": {
+        "experiments_summary": "M3L",
+        "timing_analysis": "M3"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "DeepSeek-R1-Distill-Qwen-7B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "DeepSeek-R1-Distill-Qwen-7B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "laptop",
+        "gpu": "RTX 4070 SUPER",
+        "partition": null
+      },
+      "jobs": [],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": "Bare 'M3' goes to fep400.M3 (experiments_summary, curated_selection, structuring_analysis and the published tables). experiments_summary.py calls this run 'M3 laptop' (key M3L) and timing_analysis.py calls it M3; 'M3-laptop' is the label made of the first."
+    },
+    {
+      "label": "F",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/homebench.ecai.M3.pv-json-v2",
+      "family": "HB-FREE",
+      "description": "F on the laptop: M3 with the json_v2 context, free decoding",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "F"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "DeepSeek-R1-Distill-Qwen-7B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "DeepSeek-R1-Distill-Qwen-7B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "free",
+      "context": "json_v2",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "laptop",
+        "gpu": "RTX 4070 SUPER",
+        "partition": null
+      },
+      "jobs": [],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "M3",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep400.M3",
+      "family": "HB-FREE",
+      "description": "M3 on fep: structuring DeepSeek-R1-7B, free decoding (the control of G, H, G2, H2, X2)",
+      "label_source": "hand_decided",
+      "keys": {
+        "experiments_summary": "M3",
+        "curated_selection": "M3",
+        "structuring_analysis": "M3"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "DeepSeek-R1-Distill-Qwen-7B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "DeepSeek-R1-Distill-Qwen-7B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "294547",
+        "294585"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": "fep400.M3 and homebench.ecai.M3 are both 'M3' on 400 episodes. Three scripts and the published tables use M3 for the fep run, so it keeps the bare label. gpu.txt lists two jobs on the same node (294547, 294585); the published tables cite only 294585 (sacct, COMPLETED) and nothing in the repo says what 294547 did."
+    },
+    {
+      "label": "G",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.trie-v1",
+      "family": "HB-TRIE1",
+      "description": "G on fep: M3 with iri_trie (v1) decoding",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "G",
+        "structuring_analysis": "G"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "DeepSeek-R1-Distill-Qwen-7B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "DeepSeek-R1-Distill-Qwen-7B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "iri_trie",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "299621"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "H",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.genre-v1",
+      "family": "HB-GENRE1",
+      "description": "H on fep: M3 with GENRE (v1) decoding, structuring on the Hugging Face server",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "H",
+        "structuring_analysis": "H"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "DeepSeek-R1-Distill-Qwen-7B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "DeepSeek-R1-Distill-Qwen-7B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "hf_bf16",
+      "decoding": "genre",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "300297"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "G2",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.trie-v2",
+      "family": "HB-TRIE2",
+      "description": "G2 on fep: M3 with iri_trie_v2 decoding",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "G2",
+        "curated_selection": "G2",
+        "structuring_analysis": "G2"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "DeepSeek-R1-Distill-Qwen-7B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "DeepSeek-R1-Distill-Qwen-7B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "iri_trie_v2",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "300435"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "H2",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.genre-v2",
+      "family": "HB-GENRE2",
+      "description": "H2 on fep: M3 with genre_v2 decoding, structuring on the Hugging Face server",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "H2",
+        "curated_selection": "H2"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "DeepSeek-R1-Distill-Qwen-7B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "DeepSeek-R1-Distill-Qwen-7B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "hf_bf16",
+      "decoding": "genre_v2",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "302815"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "G2-M1",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.trie-v2-m1",
+      "family": "HB-TRIE2",
+      "description": "G2-M1 on fep: structuring Qwen3-8B with iri_trie_v2 decoding",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "G2M1"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "Qwen3-8B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "Qwen3-8B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "iri_trie_v2",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "303338"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "H2-M1",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.genre-v2-m1",
+      "family": "HB-GENRE2",
+      "description": "H2-M1 on fep: structuring Qwen3-8B with genre_v2 decoding (4 shards merged)",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "H2M1",
+        "curated_selection": "H2M1"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "Qwen3-8B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "Qwen3-8B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "hf_bf16",
+      "decoding": "genre_v2",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": null,
+        "partition": null
+      },
+      "jobs": [
+        "303360",
+        "303361",
+        "303362",
+        "303363"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": "No gpu.txt (the four shard jobs were merged); jobs are taken from the _job folders and the GPU is left empty."
+    },
+    {
+      "label": "M1-fep",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.m1",
+      "family": "HB-FREE",
+      "description": "M1-fep on fep: structuring Qwen3-8B, free decoding (the clean control of H2-M1)",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "M1F",
+        "curated_selection": "M1"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "Qwen3-8B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "Qwen3-8B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "304386"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": "curated_selection.py keys this run 'M1', experiments_summary.py 'M1F' and the report 'M1-fep'; the registry label is the report's, the curated_selection key is in 'keys'."
+    },
+    {
+      "label": "M1-4B",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.m1-4b",
+      "family": "HB-FREE",
+      "description": "M1-4B on fep: structuring Qwen3-4B, free decoding",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "M14B"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "Qwen3-4B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "Qwen3-8B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "303977"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "G2-M1-4B",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.trie-v2-m1-4b",
+      "family": "HB-TRIE2",
+      "description": "G2-M1-4B on fep: structuring Qwen3-4B with iri_trie_v2 decoding",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "G2M14B"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "Qwen3-4B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "Qwen3-8B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "iri_trie_v2",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "303978"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "M1-gemma4B",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.m1-gemma4b",
+      "family": "HB-FREE",
+      "description": "M1-gemma4B on fep: structuring Gemma 3 4B, free decoding",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "M1G4B"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "Gemma3-4B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "Qwen3-8B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "304621"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "G2-M1-gemma4B",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.trie-v2-m1-gemma4b",
+      "family": "HB-TRIE2",
+      "description": "G2-M1-gemma4B on fep: structuring Gemma 3 4B with iri_trie_v2 decoding",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "G2M1G4B"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "Gemma3-4B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "Qwen3-8B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "iri_trie_v2",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "304622"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "X2",
+      "suite": "homebench",
+      "folder": "tests/homebench/results/harness/fep.xgrammar-v2",
+      "family": "HB-XGR2",
+      "description": "X2 on fep: M3 with xgrammar_v2 decoding, structuring on the Hugging Face server",
+      "label_source": "existing_maps",
+      "keys": {
+        "experiments_summary": "X2",
+        "curated_selection": "X2"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "DeepSeek-R1-Distill-Qwen-7B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "DeepSeek-R1-Distill-Qwen-7B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "hf_bf16",
+      "decoding": "xgrammar_v2",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "none",
+      "environment": "on",
+      "memory": "off",
+      "execution": "ticks",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "305715"
+      ],
+      "expected_episodes": 400,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "S-M3",
+      "suite": "simuhome",
+      "folder": "tests/simuhome/bench/results/fep.M3",
+      "family": "SH-FREE",
+      "description": "SimuHome on fep: structuring DeepSeek-R1-7B, free decoding (control of S-G2)",
+      "label_source": "existing_maps",
+      "keys": {
+        "simuhome_summary": "S-M3"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "DeepSeek-R1-Distill-Qwen-7B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "DeepSeek-R1-Distill-Qwen-7B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "prepend",
+      "environment": null,
+      "memory": "off",
+      "execution": "scheduled",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "305407"
+      ],
+      "expected_episodes": 600,
+      "missing_episodes": [],
+      "note": ""
+    },
+    {
+      "label": "S-G2",
+      "suite": "simuhome",
+      "folder": "tests/simuhome/bench/results/fep.M3.pv-trie-v2",
+      "family": "SH-TRIE2",
+      "description": "SimuHome on fep: S-M3 with iri_trie_v2 decoding",
+      "label_source": "existing_maps",
+      "keys": {
+        "simuhome_summary": "S-G2"
+      },
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "DeepSeek-R1-Distill-Qwen-7B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "DeepSeek-R1-Distill-Qwen-7B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "iri_trie_v2",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "prepend",
+      "environment": null,
+      "memory": "off",
+      "execution": "scheduled",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "305408"
+      ],
+      "expected_episodes": 598,
+      "missing_episodes": [
+        "qt3_infeasible_seed_26",
+        "qt3_infeasible_seed_49"
+      ],
+      "note": "Two episodes have no record: both 'environment failed, skipped' (the SHTD did not start after retries) in job 305408."
+    },
+    {
+      "label": "S-M1-4B",
+      "suite": "simuhome",
+      "folder": "tests/simuhome/bench/results/fep.M1-4B",
+      "family": "SH-FREE",
+      "description": "SimuHome on fep: structuring Qwen3-4B, free decoding",
+      "label_source": "hand_decided",
+      "keys": {},
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "Qwen3-4B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "Qwen3-8B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "free",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "prepend",
+      "environment": null,
+      "memory": "off",
+      "execution": "scheduled",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "306018"
+      ],
+      "expected_episodes": 600,
+      "missing_episodes": [],
+      "note": "No script has a label for this run. 'S-' is simuhome_summary.py's prefix and 'M1-4B' is the HomeBench label of the same structuring model."
+    },
+    {
+      "label": "S-G2-M1-4B",
+      "suite": "simuhome",
+      "folder": "tests/simuhome/bench/results/fep.M1-4B.pv-trie-v2",
+      "family": "SH-TRIE2",
+      "description": "SimuHome on fep: S-M1-4B with iri_trie_v2 decoding",
+      "label_source": "hand_decided",
+      "keys": {},
+      "models": {
+        "segmentation": "Qwen3-8B",
+        "structuring": "Qwen3-4B",
+        "planning": "Qwen2.5-Coder-7B",
+        "profiling": "Qwen3-8B",
+        "guarding": "DeepSeek-R1-Distill-Qwen-1.5B",
+        "response": "Qwen2.5-Coder-7B",
+        "judge": "gpt-4o-mini"
+      },
+      "structuring_serving": "ollama",
+      "decoding": "iri_trie_v2",
+      "context": "text",
+      "prompt": "full",
+      "constraint": "none",
+      "repair": "none",
+      "query_context": "prepend",
+      "environment": null,
+      "memory": "off",
+      "execution": "scheduled",
+      "hardware": {
+        "where": "fep",
+        "gpu": "NVIDIA H200",
+        "partition": "h200"
+      },
+      "jobs": [
+        "306019"
+      ],
+      "expected_episodes": 600,
+      "missing_episodes": [],
+      "note": "No script has a label for this run. Built like HomeBench 'G2-M1-4B' with the 'S-' prefix."
+    }
+  ],
+  "aliases": [
+    {
+      "folder": "tests/homebench/results/harness/fep400.pv-trie",
+      "alias_of": "G",
+      "reason": "byte copy of fep.trie-v1: every record, eval, run.json and gpu.txt is identical (diff -rq); only the run name inside stats/errors.json and stats/errors.md differs"
+    }
+  ],
+  "excluded": [
+    {
+      "folder": "tests/homebench/results/harness/fep.genre-v2-partial",
+      "reason": "first H2 attempt (job 300721): died after 66 of 400 episodes, no evals"
+    },
+    {
+      "folder": "tests/homebench/results/harness/homebench.ecai.M3.pv-repair",
+      "reason": "20-episode subset (repair class_names)"
+    },
+    {
+      "folder": "tests/homebench/results/harness/homebench.ecai.M3.pv-trie",
+      "reason": "20-episode subset (iri_trie v1)"
+    },
+    {
+      "folder": "tests/homebench/results/harness/homebench.ecai.M3.pv-trie.v1",
+      "reason": "20-episode subset (iri_trie v1)"
+    },
+    {
+      "folder": "tests/homebench/results/harness/homebench.ecai.M3.trie-set20",
+      "reason": "20-episode subset (its run.json lists 400 episodes; episode_viewer.config.KNOWN_COPIES marks it a copy of homebench.ecai.M3)"
+    },
+    {
+      "folder": "tests/homebench/results/harness/homebench.ecai.M5",
+      "reason": "empty: no episode records"
+    },
+    {
+      "folder": "tests/homebench/results/harness/homebench.ecai.qwen2.5-coder-7b",
+      "reason": "partial: 50 records, no evals"
+    },
+    {
+      "folder": "tests/homebench/results/harness/homebench.ecai.qwen3-8b",
+      "reason": "partial: 20 records, no evals"
+    },
+    {
+      "folder": "tests/homebench/results/harness/rerun.homebench.ecai.M1",
+      "reason": "capture re-run of 2 episodes (labelled re-run)"
+    },
+    {
+      "folder": "tests/homebench/results/harness/rerun.homebench.ecai.M3",
+      "reason": "capture re-run of 10 episodes (labelled re-run)"
+    },
+    {
+      "folder": "tests/homebench/results/harness/rerun.homebench.ecai.M3.pv-trie-v2",
+      "reason": "capture re-run of 4 episodes (labelled re-run)"
+    }
+  ]
+}
