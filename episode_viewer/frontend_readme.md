@@ -31,7 +31,7 @@ point it elsewhere. Every view is a link, for example
 | Steps tab | one card per step with its input and output as stored; segmentation intents, the plan, the executed action (url, parameters, status), the reply; the structuring panel; for captured runs the prompts and replies |
 | Structuring panel | per method: trie interventions and decision trace (kept, outside the trie, forced, close, step with the 20 candidate tokens and the one taken, nearest, abstain); GENRE / XGrammar free vs constrained answer with the slots marked `changed`; free arms; a raw-JSON fallback for an unknown method |
 | Prompts and replies | each call's messages by pool index; a system or user message opens into its **labelled parts** (code constants with file:line, inline glue, fields filled per call) or plain text; the reply; the model's **thinking in full, collapsed by default** |
-| Home tab | room -> device tree with state; the diff between the initial and the final home (or a snapshot tick) with each change's cause (`agent`, `drift`, `unattributed`) |
+| Home tab | room -> device tree with state; the diff between the initial and the final home (or a snapshot tick) with each change's cause (`agent`, `drift`, `unattributed`); a **Graph** view (below) |
 | Evaluation tab | score, outcome, error type, gold vs predicted, per-goal checks |
 | Timing tab | seconds per step and the LLM calls with tokens, from the record's `meter` |
 | Raw JSON tab | any stored file as a JSON tree; an episode the step views cannot draw (a run with no evals, for example) opens here |
@@ -58,12 +58,58 @@ episode_viewer/static/js/episode.js    header, re-run and commit badges, tabs
 episode_viewer/static/js/steps.js      the step timeline
 episode_viewer/static/js/structuring.js  the structuring panel (trie, GENRE, XGrammar, free, raw)
 episode_viewer/static/js/prompts.js    prompt / reply panel and labelled parts
-episode_viewer/static/js/home.js       the home tree and diff
+episode_viewer/static/js/home.js       the home tree and diff (and the Graph view)
+episode_viewer/static/js/graph.js      the graph component: svg drawing, pan/zoom, legend, side panel
+episode_viewer/static/js/graphlayout.js  the stable layered layout (rooms as clusters)
+episode_viewer/static/js/graphpanel.js   fetch, labels, banner, intent chips, node-mode switch
+episode_viewer/static/js/graphexport.js  the graph's stylesheet, SVG and PNG export
 episode_viewer/static/js/evalpanel.js  evaluation, timing and raw tabs
 episode_viewer/static/js/dom.js, api.js  helpers and the GET client
 episode_viewer/parts.py              the prompt-parts route's wrapper
 episode_viewer/capture_screenshots.py  drives the page in headless Edge/Chrome
 ```
+
+## The context graph
+
+One component (`graph.js`) draws the home as a node-and-edge graph with the part sent to the model
+highlighted. It opens from three places, always the same view:
+
+1. **Home tab > Graph** (next to Diff / Initial home / Final home): all intents of the episode.
+2. **Steps > a structuring call > `{goal_context}` part > Graph** (next to Text): opens on that
+   step's intent.
+3. **Steps > a "Home context" card > "Graph: the home and the part sent for this intent"**: opens on
+   that card's intent.
+
+What it shows (data: the backend's `graph` route, `backend_api.md` section 6):
+
+- The **whole home**, rooms as boxes, nodes coloured by kind (home, room, device, and in the
+  detailed mode action, property, room environment, environment variable), edges labelled
+  (`contains`, `has action`, `has property`, `acts upon`, `affects variable`, ...). The layout is
+  layered and stable (no physics): the same graph always gets the same coordinates.
+- **Compact / Detailed** switch (above the graph): compact has home, rooms and devices as nodes
+  (actions and properties are in the side panel); detailed adds actions, properties, environments
+  and variables as their own nodes.
+- The **sent part** (what the model received for the chosen intent) at full strength and the rest
+  dimmed; the view opens zoomed onto it ("Sent part" / "Whole graph" buttons; "dim the rest" can be
+  switched off). For a sent part over several rooms there is a **Zoom to: <room>** button per room.
+  The **intent chips** (All, 1, 2, ...) pick the intent.
+- Elements the **structured goal used** have a red ring and a tag with the goal (`G1`).
+- **Side panel**: the legend (click an edge type's checkbox to hide it), and on a node click its
+  facts, where it was sent / used, and its edges (each a link). Nothing expands in place. Drag to
+  pan, scroll to zoom.
+- Labels to read before trusting the picture: **"rebuilt with the current code"** (the home is
+  rebuilt offline with today's code, not the code the run used; hover for the dump and run commits);
+  where each intent's sent part comes from (the exact captured context text, the recomputed
+  narrowing, or the recorded scope); and a red **Scope disagreement** banner when the recomputed
+  narrowing and the scope the record kept differ (the graph then shows the recorded scope). No real
+  episode disagrees today (the scope check agrees on all 3,662 SimuHome and 20,328 HomeBench steps),
+  so the banner screenshot is a simulation.
+- **Export**: the `SVG` and `PNG` buttons download the whole figure (title, graph as currently
+  dimmed and filtered, legend) as a self-contained file; the stylesheet is embedded in the SVG.
+  Edge labels are drawn in the export even when the live view hides them at low zoom.
+
+Needs the dump cache (`python -m episode_viewer.graph_dump`, see `backend_api.md` section 6); without
+it the view says "no rebuilt graph" (or shows the captured part only for a captured episode).
 
 ## Tests and screenshots
 
@@ -111,10 +157,38 @@ change among time `drift`), and **a run that opens as raw JSON** (`fep.genre-v2-
 ![simuhome steps](screenshots/simuhome_steps.png)
 ![raw fallback](screenshots/raw_fallback.png)
 
+**Context graph** (`graph` scenarios of `capture_screenshots.py`): three curated HomeBench re-runs
+in both node modes (the one-intent captured `hb1_feasible_seed_1085`, the 4-intent mixed
+`hb4_mixed_seed_383`, the infeasible `hb1_infeasible_seed_3034`) and a SimuHome episode, then the
+other entry points, a selected node, the exports, and the (simulated) disagreement banner.
+
+![graph hb1 compact](screenshots/graph_hb1_compact.png)
+![graph hb1 detailed](screenshots/graph_hb1_detailed.png)
+![graph hb4 all intents](screenshots/graph_hb4_all_compact.png)
+![graph hb4 intent 3 compact](screenshots/graph_hb4_intent3_compact.png)
+![graph hb4 intent 3 detailed](screenshots/graph_hb4_intent3_detailed.png)
+![graph hb4 intent 3 master bedroom](screenshots/graph_hb4_intent3_detailed_master_bedroom.png)
+![graph hb4 intent 1 detailed](screenshots/graph_hb4_intent1_detailed.png)
+![graph infeasible compact](screenshots/graph_hb1_infeasible_compact.png)
+![graph infeasible detailed](screenshots/graph_hb1_infeasible_detailed.png)
+![graph simuhome compact](screenshots/graph_simuhome_compact.png)
+![graph simuhome detailed](screenshots/graph_simuhome_detailed.png)
+![graph selected node](screenshots/graph_selected_node.png)
+![graph whole home detailed](screenshots/graph_whole_home_detailed.png)
+![graph entry: prompt part](screenshots/graph_entry_prompt_part.png)
+![graph entry: step card](screenshots/graph_entry_step_card.png)
+![graph disagreement banner (simulated)](screenshots/graph_disagreement_banner_simulated.png)
+![exported SVG opened on its own](screenshots/graph_export_svg_opened.png)
+
+Exports from the `graph_export` scenario: `screenshots/graph_export_hb4_intent3.svg` and `.png`.
+
 ## Limits
 
 - Prompt-part labels need the prompt modules of `ami_agents` to import; if they do not, a message
   shows a note and stays readable as plain text.
 - Only the first 200 episodes of a run load at once ("Load more" for the rest).
 - No editing, no launching or re-running of episodes, no served TD/RDF graph.
+- The graph is for the context only; the plan graph and the pipeline strip (same envelope) are not drawn yet.
+- A sent part over many rooms or a detailed room with ~100 nodes is small at the opening zoom: use
+  "Zoom to", the intent chips and the wheel.
 - Checked in Edge (headless) only.

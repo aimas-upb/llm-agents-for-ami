@@ -315,9 +315,157 @@ def scenario_walkthrough(s: Shots) -> None:
         s.shot(name, selector, max_height=max_height)
 
 
+# -- the context graph ------------------------------------------------------------------------------------
+
+# Three curated HomeBench re-runs (the one-intent captured episode, the 4-intent mixed one, an
+# infeasible one) and a SimuHome episode (no capture: its sent part is recomputed).
+GRAPH_RUN_1 = "homebench/rerun.homebench.ecai.M1-4B.pv-trie-v2"
+GRAPH_RUN_4 = "homebench/rerun.homebench.ecai.M3.pv-trie-v2"
+GRAPH_HB1 = f"{GRAPH_RUN_1}/hb1_feasible_seed_1085"
+GRAPH_HB4 = f"{GRAPH_RUN_4}/hb4_mixed_seed_383"
+GRAPH_HB1_INFEASIBLE = f"{GRAPH_RUN_1}/hb1_infeasible_seed_3034"
+GRAPH_SIMUHOME = "simuhome/fep.M3.pv-trie-v2/qt1_feasible_seed_1"
+GRAPH_READY = "document.querySelector('.gv svg .gv-node')"
+
+
+def open_graph(s: Shots, route: str, mode: str = "compact", intent: Optional[int] = None) -> None:
+    """Open the Home tab's Graph view of an episode, in a node mode, on an intent (0-based)."""
+    b = s.browser
+    s.open(f"{route}?tab=home", ready=".home .chips")
+    b.click(".home .mini-tab[data-tab=graph]")
+    b.wait_for(GRAPH_READY)
+    if mode != "compact":
+        b.click(f".gv-controls [data-mode={mode}]")
+        b.wait_for(f"document.querySelector('.gv') && document.querySelector('.gv').graphApi.graph.mode === '{mode}'")
+    if intent is not None:
+        b.click(f".gv-intents [data-intent='{intent}']")
+        b.wait_for(f"document.querySelector('.gv').graphApi.state.intent === {intent}")
+    time.sleep(0.5)    # the fit follows the mode / intent switch
+
+
+def graph_shot(s: Shots, name: str, max_height: Optional[int] = None) -> None:
+    """Screenshot the whole graph block (labels, controls, graph, side panel, intent lines)."""
+    s.shot(name, ".gv-wrap", max_height=max_height)
+
+
+def scenario_graph(s: Shots) -> None:
+    """The context graph on 3 curated HomeBench episodes and a SimuHome one, both node modes."""
+    # 1. The one-intent captured episode: exact context text, compact then detailed.
+    open_graph(s, GRAPH_HB1)
+    graph_shot(s, "graph_hb1_compact")
+    open_graph(s, GRAPH_HB1, "detailed")
+    graph_shot(s, "graph_hb1_detailed")
+    # 2. The 4-part mixed re-run: all intents together, then intent 3 (three rooms) per mode.
+    open_graph(s, GRAPH_HB4)
+    graph_shot(s, "graph_hb4_all_compact")
+    open_graph(s, GRAPH_HB4, "compact", 2)
+    graph_shot(s, "graph_hb4_intent3_compact")
+    open_graph(s, GRAPH_HB4, "detailed", 2)
+    graph_shot(s, "graph_hb4_intent3_detailed")
+    s.browser.click(".gv-rooms [data-room='room:Master Bedroom']")    # a sent room, at a readable scale
+    time.sleep(0.4)
+    graph_shot(s, "graph_hb4_intent3_detailed_master_bedroom")
+    open_graph(s, GRAPH_HB4, "detailed", 0)
+    graph_shot(s, "graph_hb4_intent1_detailed")
+    # 3. An infeasible episode.
+    open_graph(s, GRAPH_HB1_INFEASIBLE)
+    graph_shot(s, "graph_hb1_infeasible_compact")
+    open_graph(s, GRAPH_HB1_INFEASIBLE, "detailed")
+    graph_shot(s, "graph_hb1_infeasible_detailed")
+    # 4. SimuHome: no capture, so the sent part is the recomputed narrowing.
+    open_graph(s, GRAPH_SIMUHOME, "compact", 0)
+    graph_shot(s, "graph_simuhome_compact")
+    open_graph(s, GRAPH_SIMUHOME, "detailed", 0)
+    graph_shot(s, "graph_simuhome_detailed")
+
+
+def scenario_graph_panel(s: Shots) -> None:
+    """A selected node (facts in the side panel) and the whole home in the detailed mode."""
+    b = s.browser
+    open_graph(s, GRAPH_HB4, "detailed", 2)
+    b.evaluate("document.querySelector('.gv').graphApi.select('device:living_room_air_conditioner')")
+    time.sleep(0.3)
+    graph_shot(s, "graph_selected_node")
+    b.evaluate("document.querySelector('.gv').graphApi.fit('all')")
+    time.sleep(0.3)
+    s.shot("graph_whole_home_detailed", ".gv")
+
+
+def scenario_graph_entries(s: Shots) -> None:
+    """The graph from the other two entry points: the `{goal_context}` part and the step card."""
+    b = s.browser
+    # 1. Prompts and replies > first structuring call > {goal_context} > Graph.
+    s.open(GRAPH_HB4)
+    scope = "document.querySelectorAll('article.kind-structuring')[1]"
+    b.evaluate(f"{scope}.querySelectorAll('.call')[0].querySelector('.msg').open = true")
+    b.wait_for(f"{scope}.querySelector('.parts .part')")
+    for _ in range(8):      # open the parts tree down to the field (children build on open)
+        b.evaluate(f"{scope}.querySelectorAll('details.part').forEach(d => d.open = true)")
+        time.sleep(0.3)
+    b.evaluate("""(() => { const part = [...document.querySelectorAll('article.kind-structuring')[1].querySelectorAll('details.part-leaf')]
+      .find(d => d.querySelector('summary').textContent.includes('goal_context'));
+      part.open = true; part.querySelector('.mini-tab[data-tab=graph]').click(); })()""")
+    b.wait_for("document.querySelector('.part-leaf .gv svg .gv-node')")
+    time.sleep(0.6)
+    s.shot("graph_entry_prompt_part", ".part-leaf .gv-wrap")
+    # 2. The Home context step card (the second intent's card): the Graph fold.
+    s.open(GRAPH_HB4)
+    b.evaluate("""(() => { const card = document.querySelectorAll('article.kind-goal_context')[1];
+      card.dataset.shot = 'context-card'; card.querySelector('.gv-fold').open = true; })()""")
+    b.wait_for("document.querySelector('[data-shot=context-card] .gv svg .gv-node')")
+    time.sleep(0.6)
+    s.shot("graph_entry_step_card", "[data-shot=context-card]")
+
+
+def scenario_graph_export(s: Shots) -> None:
+    """Export the figure as SVG and PNG through the component's API, check the files, open the SVG."""
+    import base64
+    import xml.etree.ElementTree as ET
+    b = s.browser
+    open_graph(s, GRAPH_HB4, "detailed", 2)
+    svg_text = b.evaluate("document.querySelector('.gv').graphApi.exportSvg()")
+    png_b64 = b.evaluate("""document.querySelector('.gv').graphApi.exportPng().then(blob => new Promise(done => {
+      const reader = new FileReader(); reader.onload = () => done(reader.result.split(',')[1]);
+      reader.readAsDataURL(blob); }))""")
+    svg_path, png_path = s.out / "graph_export_hb4_intent3.svg", s.out / "graph_export_hb4_intent3.png"
+    svg_path.parent.mkdir(parents=True, exist_ok=True)
+    svg_path.write_text(svg_text, encoding="utf-8")
+    png_path.write_bytes(base64.b64decode(png_b64))
+    # 1. Both files must be well formed: the SVG parses and holds the graph, the PNG has its signature.
+    root = ET.fromstring(svg_text.split("?>", 1)[1])
+    nodes = len([e for e in root.iter() if "gv-node" in (e.get("class") or "")])
+    if nodes < 100 or not png_path.read_bytes().startswith(b"\x89PNG"):
+        raise RuntimeError(f"export looks wrong: {nodes} nodes, png {png_path.stat().st_size} bytes")
+    log.info("exported %s (%d nodes) and %s", svg_path.name, nodes, png_path.name)
+    # 2. The SVG opens on its own in the browser (no page CSS around it).
+    b.navigate(svg_path.as_uri())
+    b.wait_for("document.documentElement.tagName === 'svg' && document.querySelectorAll('.gv-node').length > 100")
+    s.shot("graph_export_svg_opened")
+
+
+def scenario_graph_disagree(s: Shots) -> None:
+    """The disagreement banner. No real episode disagrees (the scope check agrees everywhere), so
+    this SIMULATES one: the graph response is rewritten in the page before it is asked for."""
+    b = s.browser
+    s.open(f"{GRAPH_HB1}?tab=home", ready=".home .chips")
+    b.evaluate("""(() => { const real = window.fetch.bind(window);
+      window.fetch = async (url, ...rest) => { const r = await real(url, ...rest);
+        if (!String(url).includes('/graph?')) return r;
+        const data = await r.json(); const i = data.context.intents[0];
+        i.source = 'recorded_scope'; i.agreement = {status: 'disagree', cause: 'simulated for this screenshot',
+          fields: {matched_rooms: {recorded: ['homeont:Foyer'], recomputed: ['homeont:Foyer', 'homeont:Garage']}}};
+        return new Response(JSON.stringify(data), {status: 200, headers: {'Content-Type': 'application/json'}}); }; })()""")
+    b.click(".home .mini-tab[data-tab=graph]")
+    b.wait_for("document.querySelector('.gv-banner')")
+    time.sleep(0.5)
+    graph_shot(s, "graph_disagreement_banner_simulated")
+
+
 SCENARIOS: Dict[str, Callable[[Shots], None]] = {
     "selectors": scenario_selectors, "trie": scenario_trie, "genre": scenario_genre,
     "captured": scenario_captured, "other": scenario_other, "walkthrough": scenario_walkthrough,
+    "graph": scenario_graph, "graph_panel": scenario_graph_panel, "graph_entries": scenario_graph_entries,
+    "graph_export": scenario_graph_export, "graph_disagree": scenario_graph_disagree,
 }
 
 

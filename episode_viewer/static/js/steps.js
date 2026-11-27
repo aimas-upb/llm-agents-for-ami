@@ -8,6 +8,8 @@
  *   structuring    the structuring panel (structuring.js) per method
  *   planning       the plan: route, source, outcome, tree, explanation
  *   execution      the action: name, url, parameters, status code
+ *   goal_context   the Home context step: its output, and a Graph fold with the home as a
+ *                  node-and-edge graph and the part sent for this intent highlighted
  *   finish         the reply to the user
  *
  * and, for a captured run, the step's LLM calls with their prompts and replies
@@ -16,6 +18,7 @@
  */
 
 import { badge, details, fmtSec, h, jsonTree, note, table, valueNode } from "./dom.js";
+import { renderContextGraph } from "./graphpanel.js";
 import { renderCalls } from "./prompts.js";
 import { renderStructuring } from "./structuring.js";
 
@@ -110,9 +113,13 @@ function stepCard(view, step) {
   const produced = kindBlock(step);
   if (produced) card.append(produced);
   if (step.structuring) card.append(renderStructuring(step.structuring));
+  if (step.kind === "goal_context") {
+    card.append(details("Graph: the home and the part sent for this intent",
+      () => renderContextGraph(view, { stepId: step.id, intentText: step.intent_text }), { cls: "gv-fold" }));
+  }
   card.append(ioBlock(step));
   // 3. The captured calls (prompts and replies), when the run has a trace.
-  const calls = renderCalls(view, step.llm_calls);
+  const calls = renderCalls(view, step.llm_calls, undefined, step);
   if (calls) card.append(calls);
   // 4. Problems joining the step to the record, and the record's own entry.
   for (const warning of step.warnings || []) card.append(note(warning, "warn"));

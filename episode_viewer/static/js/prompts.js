@@ -14,6 +14,7 @@
 
 import { episodePath, get } from "./api.js";
 import { badge, details, fmtChars, fmtInt, fmtSec, h, jsonTree, note } from "./dom.js";
+import { renderContextGraph } from "./graphpanel.js";
 
 const DYNAMIC_KINDS = new Set(["field", "dynamic"]);
 
@@ -22,7 +23,7 @@ const DYNAMIC_KINDS = new Set(["field", "dynamic"]);
 /** One node of the parts tree: kind, name, size, and where it is defined; a leaf opens into
  *  its text, a parent into its children. Fields (filled per call) are drawn apart from
  *  text that is fixed in the code. */
-function partNode(node, depth = 0) {
+function partNode(node, depth = 0, ctx = null) {
   const dynamic = DYNAMIC_KINDS.has(node.kind);
   const head = h("span", { class: "part-head" },
     h("span", { class: `part-kind ${dynamic ? "part-dyn" : "part-static"}` }, node.kind),
@@ -30,10 +31,38 @@ function partNode(node, depth = 0) {
     h("span", { class: "dim" }, fmtChars(node.chars)),
     node.source ? h("span", { class: "part-src" }, node.source) : null);
   if (node.children) {
-    return details(head, () => h("div", { class: "part-children" }, node.children.map((c) => partNode(c, depth + 1))),
+    return details(head, () => h("div", { class: "part-children" }, node.children.map((c) => partNode(c, depth + 1, ctx))),
       { open: depth === 0, cls: "part" });
   }
+  if (ctx && isGoalContext(node)) return details(head, () => goalContextBody(node, ctx), { cls: "part part-leaf" });
   return details(head, () => h("pre", { class: "block" }, node.text), { cls: "part part-leaf" });
+}
+
+/** True for the part that holds the home context the model was sent (`{goal_context}`). */
+function isGoalContext(node) {
+  const name = String(node.name).replace(/[{}]/g, "");
+  return name === "goal_context" || name.endsWith(".goal_context");
+}
+
+/** The `{goal_context}` part: its text, or the same home as a graph with the sent part
+ *  highlighted (opened on the intent of this call's step). The graph is built on first use. */
+function goalContextBody(node, ctx) {
+  const text = h("pre", { class: "block" }, node.text);
+  const slot = h("div", { class: "gv-slot", hidden: true });
+  const tabs = h("div", { class: "mini-tabs" });
+  const show = (which) => {
+    text.hidden = which !== "text";
+    slot.hidden = which !== "graph";
+    if (which === "graph" && !slot.firstChild) {
+      slot.append(renderContextGraph(ctx, { intentText: ctx.intentText }));
+    }
+    for (const b of tabs.children) b.classList.toggle("active", b.dataset.tab === which);
+  };
+  for (const [id, label] of [["text", "Text"], ["graph", "Graph"]]) {
+    tabs.append(h("button", { class: "mini-tab", "data-tab": id, onclick: () => show(id) }, label));
+  }
+  show("text");
+  return h("div", {}, tabs, text, slot);
 }
 
 /** The labelled outline of a message, fetched on first use. A 501 (labeller not importable)
@@ -46,7 +75,7 @@ function partsView(ctx, index) {
         `${fmtChars(data.static_chars)} fixed in the code, ${fmtChars(data.dynamic_chars)} filled in per call. `,
         h("span", { class: "part-kind part-static" }, "constant / section / inline"), " are code text; ",
         h("span", { class: "part-kind part-dyn" }, "field / dynamic"), " are filled at call time."),
-      partNode(data.root));
+      partNode(data.root, 0, ctx));
   }).catch((error) => box.replaceChildren(note(`Parts unavailable: ${error.message}`, "warn")));
   return box;
 }
@@ -147,13 +176,15 @@ function callPanel(ctx, call) {
 /**
  * The prompt/reply section of a step (or of the calls no step could take). Returns null for
  * a step with no captured calls. `view` is the whole EpisodeView (its prompt pool and re-run
- * label are shared by every step).
+ * label are shared by every step); `step`, when given, tells the `{goal_context}` graph which
+ * intent to open on.
  */
-export function renderCalls(view, calls, title) {
+export function renderCalls(view, calls, title, step = null) {
   if (!calls || !calls.length || !view.prompts) return null;
   const ctx = {
     suite: view.suite, run: view.run, episode: view.episode,
     messages: new Map(view.prompts.messages.map((m) => [m.index, m])),
+    intentText: step ? step.intent_text : null,
   };
   const rerun = view.header.rerun || (view.trace && view.trace.rerun);
   const label = h("span", { class: "calls-title" }, title || `Prompts and replies (${calls.length} call${calls.length === 1 ? "" : "s"})`,

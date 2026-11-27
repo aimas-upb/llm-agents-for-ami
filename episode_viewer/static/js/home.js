@@ -9,6 +9,8 @@
  *            moved a value) or `unattributed`
  *   Initial  the tree before the episode, the attributes that later change marked
  *   Final    the tree after, the changed attributes shown as before -> after
+ *   Graph    the home as a node-and-edge graph with the part sent to the model highlighted
+ *            (graphpanel.js, the same component the prompt part and the step card open)
  *
  * The cause is a device-level heuristic of the backend, not an attribute-level replay of the
  * actions, and the tab says so.
@@ -16,6 +18,7 @@
 
 import { episodePath, get } from "./api.js";
 import { badge, clear, details, h, heading, note, table, valueNode } from "./dom.js";
+import { renderContextGraph } from "./graphpanel.js";
 
 const CAUSE_CLASS = { agent: "b-agent", drift: "b-mute", unattributed: "b-warn" };
 
@@ -129,17 +132,23 @@ export function renderHome(view) {
   const path = `${episodePath(view.suite, view.run, view.episode)}/state`;
   let mode = "diff";
   let data = null;
+  let graphPanel = null;           // built on first use, kept so switching views keeps its state
 
   // 1. The controls: which view, and which snapshot when the episode kept some.
   const draw = () => {
     clear(body);
+    if (mode === "graph") {
+      graphPanel = graphPanel || renderContextGraph(view);
+      body.append(graphPanel);
+      return;
+    }
     if (!data) return;
     for (const text of data.notes || []) body.append(note(text, "warn"));
     if (mode === "diff") body.append(diffView(data.diff));
     else body.append(treeView(data[mode], data.diff, mode));
   };
   const controls = h("div", { class: "controls" });
-  for (const [id, label] of [["diff", "Diff"], ["initial", "Initial home"], ["final", "Final home"]]) {
+  for (const [id, label] of [["diff", "Diff"], ["initial", "Initial home"], ["final", "Final home"], ["graph", "Graph"]]) {
     controls.append(h("button", { class: `mini-tab${id === mode ? " active" : ""}`, "data-tab": id, onclick: () => {
       mode = id;
       for (const b of controls.querySelectorAll(".mini-tab")) b.classList.toggle("active", b.dataset.tab === id);

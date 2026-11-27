@@ -221,3 +221,40 @@ pre.reply { background: #eef6f0; }
   #sidebar { position: static; width: 100%; height: auto; }
   .two-col, .io { grid-template-columns: 1fr; }
 }
+
+/* -- context graph (graph.js, graphpanel.js; the svg's own look is in graphexport.js) ----------------------- */
+.gv-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; }
+.gv { margin: 6px 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; }
+.gv-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 8px; background: #f1f4f8;
+  border-bottom: 1px solid var(--line); }
+.gv-body { position: relative; }
+.gv-stage { margin-right: 310px; overflow: hidden; background: #fff; cursor: grab; touch-action: none; user-select: none; }
+.gv-stage:active { cursor: grabbing; }
+.gv-side { position: absolute; top: 0; right: 0; bottom: 0; width: 310px; overflow-y: auto; padding: 10px 12px;
+  border-left: 1px solid var(--line); background: #fbfcfd; font-size: 12.5px; }
+.gv-side h4 { margin: 10px 0 4px; }
+.gv-legend-grid, .gv-legend-edges, .gv-legend-state { display: flex; flex-wrap: wrap; gap: 3px 12px; margin: 3px 0 6px; }
+.gv-leg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.gv-leg-edge { cursor: pointer; }
+.gv-leg-edge input { margin: 0; }
+.gv-swatch { flex: none; }
+.gv-hint { margin: 12px 0 0; color: var(--dim); }
+.gv-node-panel { margin-top: 8px; padding-top: 6px; border-top: 2px solid var(--line); }
+.gv-node-title { display: flex; align-items: center; gap: 8px; word-break: break-all; }
+.gv-id { display: block; margin: 2px 0 6px; font-size: 11px; color: var(--dim); word-break: break-all; }
+.gv-facts { width: 100%; border-collapse: collapse; }
+.gv-facts th { width: 34%; padding: 2px 6px 2px 0; text-align: left; vertical-align: top; font-weight: 600; color: var(--mute); }
+.gv-facts td { padding: 2px 0; vertical-align: top; word-break: break-word; }
+.gv-json { margin: 0; padding: 4px 6px; max-height: 160px; overflow: auto; font-size: 11px; background: #f2f4f7; border-radius: 4px; }
+.gv-ul { margin: 2px 0; padding-left: 18px; }
+.gv-conn { margin: 2px 0; line-height: 1.7; }
+.gv-link { margin-right: 8px; color: var(--accent); }
+.gv-banner { margin: 8px 0; padding: 10px 14px; border: 2px solid var(--bad); border-radius: 6px; background: var(--bad-bg);
+  color: #5c1410; font-size: 13.5px; }
+.gv-banner ul { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; }
+.gv-intent-lines { margin-top: 8px; }
+.gv-intent-line { margin: 6px 0; padding: 6px 10px; background: #fafbfc; border: 1px solid var(--line); border-radius: 5px; }
+.gv-fold > summary { font-weight: 600; }
+.gv-slot { margin-top: 6px; }
+@media (max-width: 1000px) { .gv-stage { margin-right: 0; } .gv-side { position: static; width: auto; } }
+.gv-rooms { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: 10px; }
