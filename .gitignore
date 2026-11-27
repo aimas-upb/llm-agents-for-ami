@@ -271,8 +271,10 @@ tests/homebench/data/
 tests/homebench/ecai400/
 # HomeBench bench records and statistics (run.py / harness.py / sweep.py write here)
 tests/homebench/results/
-# Episode traces (run.py --capture): every prompt, reply and thinking of an episode. Large,
-# and tests/simuhome/bench/results/ is not ignored as a whole, so the folder is by name.
+# SimuHome bench records and statistics (run.py / harness.py write here; 600 episodes per run, ~420 MB)
+tests/simuhome/bench/results/
+# Episode traces (run.py --capture): every prompt, reply and thinking of an episode. Large;
+# ignored by folder name so a trace written outside the two results folders stays out too.
 _trace/
 
 
