@@ -273,6 +273,9 @@ tests/homebench/ecai400/
 tests/homebench/results/
 # SimuHome bench records and statistics (run.py / harness.py write here; 600 episodes per run, ~420 MB)
 tests/simuhome/bench/results/
+# Golden capture of the metric scripts' outputs (tests/golden/capture.py): the full copy is
+# derived per-episode data; tests/golden/manifest.json (hashes) and tests/golden/text/ are committed
+tests/golden/data/
 # Episode traces (run.py --capture): every prompt, reply and thinking of an episode. Large;
 # ignored by folder name so a trace written outside the two results folders stays out too.
 _trace/
