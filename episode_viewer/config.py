@@ -8,6 +8,8 @@ can be overridden by an environment variable:
     EPISODE_VIEWER_SIMUHOME_RESULTS    comma-separated run roots for the SimuHome bench
     EPISODE_VIEWER_HOMEBENCH_BENCHMARK the HomeBench benchmark (``episodes/`` + ``homes/``)
     EPISODE_VIEWER_SIMUHOME_BENCHMARK  the SimuHome benchmark (one JSON per episode)
+    EPISODE_VIEWER_HOMEBENCH_GRAPHS    the dump cache of rebuilt HomeBench homes (``graph_dump``)
+    EPISODE_VIEWER_SIMUHOME_GRAPHS     the dump cache of rebuilt SimuHome homes (``graph_dump``)
 
 A *run root* is a folder whose sub-folders are runs (``fep.trie-v2``, ``rerun.homebench...``).
 The viewer only ever reads below these roots and below the two benchmark folders.
@@ -36,6 +38,12 @@ DEFAULT_HOMEBENCH_BENCHMARK = PROJECT_ROOT / "tests" / "homebench" / "ecai400"
 # The code's own default for the SimuHome benchmark (suites/simuhome.py), outside the repo.
 DEFAULT_SIMUHOME_BENCHMARK = PROJECT_ROOT.parent / "SimuHome" / "data" / "benchmark"
 
+# The offline dump cache of rebuilt home graphs (``episode_viewer.graph_dump``): next to the
+# results, outside every run root and ignored by git (``tests/homebench/results/`` is).
+DEFAULT_HOMEBENCH_GRAPHS = (PROJECT_ROOT / "tests" / "homebench" / "results" / "graphs"
+                            / DEFAULT_HOMEBENCH_BENCHMARK.name)
+DEFAULT_SIMUHOME_GRAPHS = PROJECT_ROOT / "tests" / "simuhome" / "results" / "graphs"
+
 # Folders that are byte copies of another run (record-shape scan, 2026-11-25): the index
 # marks them so a frontend can hide them. Keyed by the copy's name, valued by the original.
 KNOWN_COPIES: Dict[str, str] = {
@@ -59,6 +67,7 @@ class ViewerConfig:
 
     run_roots: Dict[str, List[Path]] = field(default_factory=dict)
     benchmarks: Dict[str, Path] = field(default_factory=dict)
+    graph_caches: Dict[str, Path] = field(default_factory=dict)
     known_copies: Dict[str, str] = field(default_factory=lambda: dict(KNOWN_COPIES))
 
     @classmethod
@@ -76,6 +85,12 @@ class ViewerConfig:
                                                DEFAULT_HOMEBENCH_BENCHMARK)),
                 SIMUHOME: Path(os.environ.get("EPISODE_VIEWER_SIMUHOME_BENCHMARK",
                                               DEFAULT_SIMUHOME_BENCHMARK)),
+            },
+            graph_caches={
+                HOMEBENCH: Path(os.environ.get("EPISODE_VIEWER_HOMEBENCH_GRAPHS",
+                                               DEFAULT_HOMEBENCH_GRAPHS)),
+                SIMUHOME: Path(os.environ.get("EPISODE_VIEWER_SIMUHOME_GRAPHS",
+                                              DEFAULT_SIMUHOME_GRAPHS)),
             })
 
     def roots(self, suite: str) -> List[Path]:
@@ -85,3 +100,7 @@ class ViewerConfig:
     def benchmark(self, suite: str) -> Path | None:
         """The benchmark folder of ``suite``, or None when none is configured."""
         return self.benchmarks.get(suite)
+
+    def graph_cache(self, suite: str) -> Path | None:
+        """The folder of rebuilt home graphs of ``suite``, or None when none is configured."""
+        return self.graph_caches.get(suite)

@@ -39,6 +39,7 @@ from .config import SUITES, ViewerConfig
 from .index import (EVAL_SUFFIX, RUN_FILE, TRACE_DIR, TRACE_SUFFIX, experiment_detail,
                     list_episodes, list_experiments, resolve_run_dir,
                     summarize_run)
+from .graph_view import MODES, PARTS, GraphViews
 from .jsonio import as_dict, read_json
 from .loader import EpisodeBundle, load_bundle, resolve_message
 from .parts import PartsUnavailable, message_parts
@@ -82,6 +83,7 @@ def create_app(config: Optional[ViewerConfig] = None) -> FastAPI:
     """
     config = config or ViewerConfig.from_env()
     app = FastAPI(title="Episode Replay Viewer (read-only)", version="1")
+    graph_views = GraphViews(config)
 
     # -- health and index ----------------------------------------------------------
 
@@ -165,6 +167,26 @@ def create_app(config: Optional[ViewerConfig] = None) -> FastAPI:
             "diff": diff_states(bundle.initial_state, final, record.get("execution"), suite),
             "notes": notes + list(bundle.load_errors),
         }
+
+    @app.get("/api/experiments/{suite}/{run}/episodes/{episode}/graph")
+    def episode_graph(suite: str, run: str, episode: str,
+                      mode: str = Query("compact", description=f"one of {MODES}"),
+                      parts: str = Query(",".join(PARTS),
+                                         description="comma-separated subset of "
+                                                     f"{PARTS}")) -> Dict[str, Any]:
+        """The episode as graphs in one shape (nodes, labelled edges): the full home with the
+        part sent to the model highlighted (``context``), the plan (``plan``) and the pipeline
+        (``pipeline``). ``mode`` is ``compact`` (home, rooms, devices) or ``detailed`` (actions,
+        properties, environments and variables as nodes too). A part that cannot be built
+        comes back with ``available: false`` and the reason."""
+        if mode not in MODES:
+            raise HTTPException(422, f"mode must be one of {list(MODES)}")
+        wanted = tuple(p.strip() for p in parts.split(",") if p.strip())
+        if not wanted or any(p not in PARTS for p in wanted):
+            raise HTTPException(422, f"parts must be a comma-separated subset of {list(PARTS)}")
+        bundle = _bundle_or_404(config, suite, run, episode)
+        view = build_episode_view(bundle, summarize_run(config, suite, bundle.run_dir))
+        return graph_views.build(bundle, view, mode, wanted)
 
     @app.get("/api/experiments/{suite}/{run}/episodes/{episode}/raw")
     def episode_raw(suite: str, run: str, episode: str,

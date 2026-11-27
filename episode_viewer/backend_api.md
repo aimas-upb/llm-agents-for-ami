@@ -30,6 +30,8 @@ Override with environment variables (comma-separated for roots):
 | `EPISODE_VIEWER_SIMUHOME_RESULTS` | SimuHome run roots |
 | `EPISODE_VIEWER_HOMEBENCH_BENCHMARK` | `episodes/` + `homes/` folder |
 | `EPISODE_VIEWER_SIMUHOME_BENCHMARK` | folder of one JSON per episode |
+| `EPISODE_VIEWER_HOMEBENCH_GRAPHS` | dump cache of rebuilt HomeBench homes (section 6.1) |
+| `EPISODE_VIEWER_SIMUHOME_GRAPHS` | dump cache of rebuilt SimuHome homes (section 6.1) |
 
 `GET /api/health` shows the folders in use and whether they exist. Capture folders outside the
 default roots (for example `tests/homebench/results/capture_validation/`) are shown by adding
@@ -53,6 +55,7 @@ name cannot leave its root: anything else is a 404.
 | `GET .../episodes/{episode}/raw?part=` | `{part, file, data, error}` (the raw-JSON fallback) |
 | `GET .../episodes/{episode}/messages/{index}` | one pooled prompt message in full |
 | `GET .../episodes/{episode}/messages/{index}/parts` | the message's labelled parts (`{index, role, static_chars, dynamic_chars, root}`, 501 when the labeller cannot be imported) |
+| `GET .../episodes/{episode}/graph?mode=&parts=` | **GraphView** (section 6): the context, plan and pipeline graphs in one node / edge shape |
 | `GET /` and `GET /static/*` | the frontend (`episode_viewer/static/`, see `frontend_readme.md`) |
 
 Errors: 404 (unknown suite, run, episode, message, snapshot tick, or a missing file for `raw`),
@@ -335,7 +338,116 @@ rooms, devices and attribute keys in all 33 scanned folders.
 - "Touched" is the device in each successful action's url (`.../<device_id>/actions/<affordance>`)
   plus a HomeBench name's `<device>.` prefix.
 
-## 6. What it does not do
+## 6. GraphView (`GET .../episodes/{episode}/graph?mode=&parts=`)
+
+The episode as three graphs in **one shape**, so one frontend component draws them. The existing
+routes and their shapes (sections 2-5) are unchanged; this is an additional route.
+
+| query | values | default |
+|---|---|---|
+| `mode` | `compact` (home, rooms, devices; a device's actions and properties are in its `facts`) or `detailed` (actions, properties, environments and variables are nodes too); only the context graph changes | `compact` |
+| `parts` | comma-separated subset of `context`, `plan`, `pipeline` | all three |
+
+A bad `mode` or `parts` is 422, an unknown suite / run / episode 404. A part that cannot be built
+comes back with `available: false` and the `reason` (never a 500), and the others are unaffected.
+
+```
+{suite, run, episode, mode, context?: Graph, plan?: Graph, pipeline?: Graph}
+
+Graph = {kind: "context"|"plan"|"pipeline", available, reason, nodes: [Node], edges: [Edge],
+         legend: {node_kinds, edge_labels, state}, ...per-kind extras below}
+Node  = {id, kind, label, parent, cluster, layer: "compact"|"detail", facts, state}
+Edge  = {source, target, label}
+```
+
+`parent` is the containing node (the home of a room, the room of a device, the intent of a goal),
+`cluster` the room / plan / branch a node is drawn in. `state` carries what is highlighted (below).
+
+### 6.1 Context graph (`context`)
+
+The full home as typed nodes and labelled edges, with the part sent to the model marked.
+
+- Node kinds: `home`, `room`, `device` (layer `compact`); `action`, `property`, `environment`,
+  `variable` (layer `detail`, only in `mode=detailed`). Edges: `contains`, `has action`,
+  `has property`, `has environment`, `has variable`, `acts upon` (action -> property),
+  `affects variable` (action -> variable), `observed by` (variable -> device). Edges are returned
+  only between the nodes returned. Rooms are the clusters (`cluster` = the room's node id).
+- `state.sent_in`: the indexes of the intents (`intents[].index`) whose context holds the node.
+  `state.used_in`: `[{intent, by, role, element}]`, the elements the structured goal named (`by`
+  is `G1` / `P1`, `role` is `goal` or the predicate's role, `element` the kind it resolved to);
+  in compact mode a detail element is shown on its device. `state.matched_class_in`: devices
+  whose class is one of the record's `matched_devices`.
+- `intents[]`, one per `env_goal_context` step, in the record's order:
+  `{index, step_id, intent_text, route, source, recorded_scope, recomputed_scope, agreement,
+  capture, sent, used, unresolved}`.
+  - `source` is where the sent part comes from: `capture` (the exact `{goal_context}` text of the
+    trace, read with the `context_graph` adapters for `text` / `json` / `json_v2`), else
+    `recomputed` (the narrowing, `actuation_context.scope_artifacts`, run on the rebuilt home,
+    when it agrees with the record), else `recorded_scope` (the rooms the record's own scope
+    names, on the full home, when the recomputed one disagrees), else `none`.
+  - `agreement`: `{status, cause, fields}`; `status` is `agree`, `agree_order_only` (same sets,
+    another order of `matched_devices`: a set iteration, no information), `disagree`
+    (`fields` = `{field: {recorded, recomputed}}`) or `unchecked` (no recorded scope, or no
+    rebuilt home). It is returned also when a capture decided the sent part.
+  - `capture`: `{present, ok, format, warnings, error, counts, rooms_match_recorded?,
+    not_in_home?}`.
+  - `sent`: `{nodes, rooms, devices, actions, properties, variables}` or null.
+- `provenance`: `{label: "rebuilt with the current code", home, mode, file, dump_commit,
+  dump_created, dump_worktree_dirty, run_commit, note}`. The full home is rebuilt offline with
+  today's code, not the code the run used; `run_commit` is the run's.
+- `full_home` / `label`: `false` / `"part sent only"` when there is no rebuilt home but the run
+  was captured: the graph is then the captured parts joined, `notes` says why.
+- `counts`: `{full: {workspaces, artifacts, actions, properties, environments, variables},
+  shown: {nodes, edges}}`; `notes`: reasons and warnings in words.
+- Unavailable (`available: false`, `reason`, empty nodes): the episode opens raw, there is no dump
+  cache, the home's file is not in it (`no rebuilt graph: home74.on.ttl is not in the dump cache`),
+  or it cannot be read, and there is no capture to fall back on.
+
+The homes come from the **dump cache**, written once offline by `python -m episode_viewer.graph_dump`
+(never while the viewer runs, and never by the viewer). It is not in git:
+`tests/homebench/results/graphs/ecai400/home<N>.on.ttl` (one per home and environment mode) and
+`tests/simuhome/results/graphs/<episode>.ttl` (one per episode), plus `manifest.json`. Override
+the folders with `EPISODE_VIEWER_HOMEBENCH_GRAPHS` / `EPISODE_VIEWER_SIMUHOME_GRAPHS`. A fresh
+clone needs the dump first (about 3.5 min for HomeBench; for SimuHome see `--shard I/N`,
+`--skip-existing` and `--merge-manifests` in `graph_dump.py`). The mode of a HomeBench home is the
+run's `settings.environment` (`on` when absent). The home of an episode is rebuilt in memory on
+the first request and cached (the last four homes).
+
+### 6.2 Plan graph (`plan`)
+
+One `intent` node per plan with its goals, guards and actions:
+
+- `goal` nodes (`G1`, ...); `guard` nodes for the structure's predicates (edge goal -> guard
+  labelled with the predicate's role: `guard`, `trigger`, `scope`, `recurrence`, `termination`,
+  `filter`) and for the plan tree's waiting / checking leaves (`condition`, `wait_condition`,
+  `check`, `wait_for`, `wait_until`, `timer`); `action` nodes for the tree's actions.
+- Edges: `after_goal` / `with_goal` between goals (from `timing.ref_goal`), `plan` from a goal to
+  the first element of its part of the tree, `then` along it. A tree element belongs to the goal
+  its (or an ancestor's) name starts with (`G1 then`), else to the goal it acts on, else to the
+  intent node.
+- `state.outcome`: on an action `ok` / `fail` (its executed action) or `planned`; on an intent
+  `ok`, `impossible`, `warn` (clarification, or no tree) or `fail` (error). A plan with no tree
+  shows its goals only. `plans` = the number of plans.
+
+### 6.3 Pipeline graph (`pipeline`)
+
+`segmentation` -> `context` -> `structuring` -> `planning` -> `execution` -> `reply`, one
+`branch` cluster per intent (a node per step, edges labelled `intent`, `context`, `goals`,
+`plan`, `actions`, `result`). Executed actions fan out from their plan's planning node (the
+`plan` index of `execution.actions[]`) and each leads to the reply; a branch with no executed
+action ends at its last step.
+
+- `state`: `{outcome, seconds, seconds_source, step_id}`. `outcome` is `ok`, `warn`, `fail` or
+  `impossible`; a context node is `warn` when its scope disagrees with the record. `seconds` is
+  the step's measured time (`step`: segmentation, structuring), else the sum of its LLM calls
+  (`llm_calls`, with a trace), else for an executed action its `real_s` (`execution`), else null.
+  `step_id` is the step card (`steps[].id` of the EpisodeView) to jump to.
+- `branches`, `wall_seconds` (the record's).
+
+No field was added to the trace: the capture is read as it is (`episode-trace/1`), and a run
+captured with capture off is byte-identical to before.
+
+## 7. What it does not do
 
 - No CORS (the frontend is served by the same app, so it needs none).
 - Prompt-part labels are a separate request, not part of the episode view: `.../messages/{index}/parts`
@@ -343,7 +455,8 @@ rooms, devices and attribute keys in all 33 scanned folders.
   so it is loaded on the first call) and returns a tree: `{kind, name, source, chars, children | text}`,
   `text` on leaves only.
 - No attribute-level replay of actions on the initial state; the diff compares the stored states.
-- No served TD/RDF graph.
+- No served TD/RDF graph: the graph route (section 6) draws the home as nodes and edges from
+  the offline dump cache; it does not serve RDF and never starts the engine or a TD server.
 - Records of runs without a trace show no reply text for free-arm structurings (the record does
   not keep it); the trie v2 / GENRE / XGrammar blocks keep theirs.
 - Run folders are listed from the configured roots only; a name present in two roots resolves to
