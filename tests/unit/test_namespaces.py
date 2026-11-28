@@ -224,7 +224,7 @@ _EXEMPT = {"namespaces.py", "hasp_namespaces.py", "shtd_namespaces.py",
 def _hardcoded_iris(path: Path):
     """(line, text) of every non-docstring string literal in `path` that spells
     out one of our vocabulary IRIs. Comments and docstrings may name an IRI."""
-    tokens = list(tokenize.generate_tokens(io.StringIO(path.read_text()).readline))
+    tokens = list(tokenize.generate_tokens(io.StringIO(path.read_text(encoding="utf-8")).readline))
     skip = (tokenize.NL, tokenize.COMMENT)
     for i, token in enumerate(tokens):
         # 1. String literals only (f-string parts included), naming our IRIs.

@@ -1208,7 +1208,7 @@ def main() -> int:
         return 0
     failed = False
     with Browser(find_browser(args.browser)) as browser:
-        shots = Shots(browser, args.base_url.rstrip("/"), args.out)
+        shots = Shots(browser, args.base_url.rstrip("/"), args.out.resolve())
         # 1. Probe mode: one expression, printed.
         if args.eval:
             browser.navigate(f"{shots.base}/#/{args.route.lstrip('/')}")
