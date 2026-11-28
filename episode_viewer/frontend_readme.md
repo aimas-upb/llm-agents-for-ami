@@ -28,6 +28,8 @@ point it elsewhere. Every view is a link, for example
 
 ## What is on the page
 
+The top bar switches between **Replay** (this section) and **Metrics** (the section "The Metrics tab" below).
+
 | Where | What |
 |---|---|
 | Left column | suite -> experiment -> episode selectors; filters for outcome, error type, score, query type and "captured prompts only"; the experiment's facts (family, model, commit, success rate, file counts) |
@@ -74,6 +76,8 @@ episode_viewer/static/js/waterfall.js    the timing layout (pure logic, no DOM; 
 episode_viewer/static/js/waterfallview.js  the waterfall as svg, its legend and SVG / PNG export
 episode_viewer/static/js/kinds.js        the colour per kind of step, its legend, the CSS variables
 episode_viewer/static/js/dom.js, api.js  helpers and the GET client
+episode_viewer/static/js/metrics*.js, charts.js, chartlayout.js, glossary.js, drilldown.js, drawer.js
+                                       the Metrics tab (listed in "The Metrics tab")
 episode_viewer/parts.py              the prompt-parts route's wrapper
 episode_viewer/capture_screenshots.py  drives the page in headless Edge/Chrome
 ```
@@ -187,6 +191,110 @@ the meter books no time for the home-context step, so it has no row (the pipelin
 timed"); the waterfall has no zoom (the export is the same figure). Sizes on a projector: see
 "Projector sizes" below.
 
+## The Metrics tab
+
+A second view of the same page (top bar: **Replay | Metrics**) over the offline experiment dataset
+(`backend_api.md` section 8, built by `python -m episode_viewer.dataset_build`). It takes the whole
+page while it is shown and replaces nothing of the replay. It computes no statistic: every number is a
+cell the backend read from the dataset (rate, Wilson interval, n, count, McNemar p, time), formatted. When
+no dataset is built it says so and prints the build command. The dataset identity (version, build time,
+commit, and an amber **built from a dirty tree** badge when it was) is under the title.
+
+Every view is a link; the state (filters, selection, mode, pickers) is in the hash:
+
+```
+#/metrics                                          the run catalog (filters f.<dimension>=a,b and sel=G2,H2)
+#/metrics/run/homebench/G2                         one run
+#/metrics/compare?runs=G2,H2,S-G2&mode=paired&bl=homebench:G2,simuhome:S-G2&flagged=1
+                                                   mode = side | paired | grouped; bl = baseline per suite,
+                                                   dim = grouped dimension per suite, bv = its control value
+```
+
+### 1. Run catalog (`#/metrics`)
+
+Filter chips by **suite** and by **dimension**, multi-select (values of one dimension are alternatives,
+dimensions combine); suite, decoding, family, hardware and structuring model are always visible, the other 15
+dimensions are under "More dimensions". One row per run: its settings, its headline pass rate with the 95%
+interval and n (the same cell as the replay's index), a mini dot-and-interval on a fixed 0-100% axis, and a
+badge when the run is **flagged** (`partial run`, `different episode set`; hover for the reason). Tick runs
+(or "Select all shown"), then **Compare selected**; a run's name opens its own view.
+
+### 2. One run (`#/metrics/run/<suite>/<run>`)
+
+The panels are in the dataset's D40 order: **1 Primary score, 2 Official HomeBench metrics, 3 Part rates**
+(open), then **Cost, Decoding diagnostics, Error taxonomy** (collapsed). Each opens on its headline and keeps every
+other number one fold below, so every metric of `error_report.py` and `experiments_summary.py` is reachable
+without a 40-row wall:
+
+- Score: a dot plot with Wilson bars of the pass rate overall and **by case**, the **do-nothing floor** as a
+  dashed line on the three case rows (and nowhere else: the dataset stores the floor per case, a pooled floor
+  would be a number the tab made up); folds for all score metrics and for the pass rate by bucket, bucket group,
+  hb type, home and n parts (a dot plot each, dots drill down).
+- Official: EM, precision, recall (each with its interval and its own n: episodes, predicted parts, gold parts) and F1
+  (no interval stored, said so), the strict reading by bucket in a fold, and the guard-aware reading marked
+  **unavailable** with the dataset's reason (never the strict numbers under another name).
+- Parts: the part rates with n = parts; by case in a fold. Cost: stage time as a stacked bar, all metrics and the
+  efficiency counts. Decoding: the counters per section (a free run says its zeros are not a measurement).
+- Errors, labelled **HomeBench only** (SimuHome explains why there is none and shows its own funnel and error
+  types): failing stages as a stacked bar (a segment drills down), codes, families, and the error funnel with the blame.
+
+### 3. Comparing runs (`#/metrics/compare`)
+
+Three modes, named as in the tab: **Side by side**, **Paired vs baseline**, **Grouped by dimension**. A selection
+across suites gets **one panel per suite** (never one chart, never an average). Flagged runs: the backend leaves
+them out of aggregates unless **Include flagged runs** is on; either way a note names each run and the reason,
+and with them included their dots are **hollow** (a flag is never colour alone). The paired mode keeps a
+different-episode-set run (compared on the episodes both scored) and says how many episodes differ.
+
+- **Side by side**: a dot plot of the pass rate per run (n and interval beside every dot); the buttons
+  *overall / feasible only / mixed only / infeasible only* switch to the by-case view, where the floor line appears;
+  a fold with every metric side by side (by family, n where stored).
+- **Paired vs baseline**: a **baseline picker**; diverging bars (lost left, gained right, one scale) with the change in
+  percentage points, **McNemar p always written "(uncorrected)"** (the tab never says "significant") and n; a fold with the
+  numbers behind each bar (both, neither, both rates, which dimensions differ); a **matrix of the flips** for one compared
+  run, by category (case, bucket, hb type or query type) and by error type (error type, primary stage, primary code; of
+  the failing side).
+- **Grouped by dimension**: a **dimension picker** and a control-value picker; one dot per run, banded by the
+  dimension's value; the **pooled effect** only when the backend finds pairs of runs that differ in that dimension
+  alone (mean of the pair deltas, the pairs in a fold, "pooled p: not stored" said), otherwise the backend's refusal
+  reason (`mixed_dimensions`, `single_level`, `no_baseline_run`) is shown and the dots stay.
+
+Under each suite panel, five collapsed analyses of the same runs: **pass rate heatmap** (run x bucket / case / hb type
+/ n parts / home, fill = pass rate, each cell also writes the rate and its n), **cost against success** with the
+**Pareto front** (a step line, front points filled; cost measure picker), **time and tokens per stage** (stacked
+seconds on one scale; tokens, with the note that only structuring is aggregated per stage), **decoding diagnostics per
+method** (a fold per method, a chart per counter section, free runs excluded), and **failures by stage and code**
+(stacked shares, plus the funnel of a chosen run), HomeBench only.
+
+### Drill-down, glossary, export
+
+- **Every number shows its n** (a dot's text, a heat cell's second line, a bar's right-hand note, the n column of
+  the tables); where the dataset stores none (a mean time, an F1) the cell says "n not stored" instead of inventing one.
+- **Drill-down**: a click (or Enter) on a heatmap cell, a group dot, a stage or code segment, a flips bar or a
+  flips-matrix cell opens a drawer with exactly that cell's episodes. The list is checked against the cell: "24
+  episodes (the cell counts 24)", and a red note if they differ. Each episode links into the existing replay
+  (`#/<suite>/<run folder>/<episode>`; the browser's back button returns to the same Metrics view). For a flip, each
+  row links **both arms' replays** and names the arm that failed.
+- **Glossary**: the top bar's **Glossary** button and the **?** beside every metric name open a drawer with the
+  dataset's definition, formula, unit, direction, what caps or inflates the number and, for the pass rate, the floor;
+  searchable, grouped by family.
+- **Export**: every chart has **SVG** and **PNG** in its toolbar, through the v2 composer (title, chart, legend, the
+  stylesheet inside the file); `el.graphApi.exportSvg()` / `.exportPng()` do the same from a script.
+
+### How the charts read
+
+One colour per kind of thing, never per run (20 runs cannot have 20 colours): runs are rows with labels; the blue of
+the dots, the one-hue blue ramp of the heatmap, blue (gained) against red (lost), a fixed colour per failure stage,
+the step-card colours for stage time. A dot is a value, its bar the 95% interval; the right-hand text always repeats
+value, interval and n, so no number needs hovering (the tooltip adds the counts). Clickable marks have a 24 px hit area
+and keyboard focus. A chart narrower than 90% of its drawn size would shrink its text, so a wide one (the heatmap by
+home, 37 columns) keeps its size and scrolls inside its frame.
+
+Files: `metrics.js` (hash, shell, views), `metricscatalog.js`, `metricsrun.js`, `metricscompare.js` (the three modes),
+`metricsanalyses.js` (the five analyses), `metricbuild.js` (backend response to chart), `metrictables.js`,
+`charts.js` (the figures and the export frame), `chartlayout.js` and `metricsfmt.js` (pure logic, tested under node),
+`glossary.js`, `drilldown.js`, `drawer.js`.
+
 ## Tests and screenshots
 
 - `tests/unit/test_episode_viewer.py` (`TestFrontend`) checks that the page and every module it
@@ -206,6 +314,16 @@ timed"); the waterfall has no zoom (the export is the same figure). Sizes on a p
   test_context_graph.py test_meta_check.py test_waterfall_js.py` (about 4.5 minutes; the
   `test_graph_*` ones read the real dump cache and skip when it is absent; `test_waterfall_js.py`
   skips without node).
+- Metrics tab: `tests/unit/test_metrics_frontend.py` runs the pure logic of `metricsfmt.js` and `chartlayout.js` under node
+  (formatting by unit, p never without "uncorrected", the hash both ways, the catalog filter, the axis holding the
+  floors, stacked segments, the Pareto step line, label overlap, text contrast on every heat step and stage fill),
+  checks that the page's filter keeps exactly the runs the backend's filter keeps (on the fixture dataset), and that the
+  page only GETs and every `/metrics/...` route it asks for exists. Two browser scenarios drive the real page:
+  `metrics` (catalog filters, per-run panels, the three modes, two suites, flagged runs, glossary, drill-downs with the
+  list-equals-cell check, and every screenshot at 1280x720 and 1920x1080) and `metrics_export` (opens every fold and
+  exports every chart as SVG and PNG, parsing both); both fail on any console error. Both need the built dataset
+  (`tests/results/dataset`) and the running viewer. Run: `conda run -n ami-agents python -m
+  episode_viewer.capture_screenshots --scenario metrics` (then `metrics_export`).
 - `tests/unit/test_waterfall_js.py` runs the waterfall's layout (`waterfall.js`, pure logic) under node:
   nesting by name and by `within`, measured and reconstructed placement, cached steps, unmatched calls.
 
@@ -283,6 +401,24 @@ Exports from the `graph_export` scenario: `screenshots/graph_export_hb4_intent3.
 
 Exports: `screenshots/flow_export_pipeline_hb4.svg` / `.png` and `screenshots/flow_export_plan_multigoal.svg` / `.png`.
 
+## Metrics tab screenshots
+
+Taken by `--scenario metrics` at 1280x720 and 1920x1080 (`metrics_<size>_<name>.png`): `catalog`, `run`
+(plus `run_secondary` at 1920: cost, decoding and errors opened), `compare_side`, `compare_side_feasible_floor`,
+`compare_paired`, `compare_grouped`, `compare_two_suites`, `compare_simuhome_paired`, `glossary`,
+`drilldown_flips` and `drilldown_heatmap`. One sample of every chart kind exported as SVG and PNG is in
+`screenshots/metrics_exports/`.
+
+![catalog 1280](screenshots/metrics_1280x720_catalog.png)
+![run 1280](screenshots/metrics_1280x720_run.png)
+![side by side 1280](screenshots/metrics_1280x720_compare_side.png)
+![side by side, feasible, floor 1280](screenshots/metrics_1280x720_compare_side_feasible_floor.png)
+![paired 1280](screenshots/metrics_1280x720_compare_paired.png)
+![grouped 1920](screenshots/metrics_1920x1080_compare_grouped.png)
+![two suites 1920](screenshots/metrics_1920x1080_compare_two_suites.png)
+![glossary 1280](screenshots/metrics_1280x720_glossary.png)
+![flips drill-down 1280](screenshots/metrics_1280x720_drilldown_flips.png)
+
 ## Limits
 
 - Prompt-part labels need the prompt modules of `ami_agents` to import; if they do not, a message
@@ -295,6 +431,15 @@ Exports: `screenshots/flow_export_pipeline_hb4.svg` / `.png` and `screenshots/fl
 - A sent part over many rooms or a detailed room with ~100 nodes is small at the opening zoom: use
   "Zoom to", the intent chips and the wheel.
 - Checked in Edge (headless) only; not in Firefox or Safari.
+- Metrics tab: it shows what the dataset holds. Not drawn: the `homebench_error_report` blocks beyond the funnel and blame
+  (by bucket, by home, field accuracy, failure cost), a **pooled p-value** (not stored: the build holds per-pair p only),
+  tokens per stage other than structuring, a SimuHome error taxonomy (HomeBench only). A default side by side of SimuHome
+  shows one run, because the common episode set is the intersection over the suite and three of the four runs have two
+  episodes more than S-G2 (flagged `different episode set`); "Include flagged runs" shows all four. The dataset is read
+  once per page load (the api cache): rebuild it, then reload.
+- At 1280x720 the first chart of a comparison starts about 350 px down (top bar, title, tabs, mode, picker, case buttons),
+  so one screen shows that chart and little else; scroll for the rest. The smallest chart text is 11.6 px at 1280 (the flip bars' right-hand note) and 12 to 14 px
+  elsewhere; the heatmap by home (37 columns) scrolls sideways inside its frame rather than shrink.
 - Not done in v2: GENRE / XGrammar capture on fep (roadmap 7.7) and the hand-picked meeting
   episodes (7.8); both are listed with the rest in `work/reports/walkthrough_report.md`, section 9.
 

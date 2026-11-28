@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" class="gv-svg gv-export" width="958" height="344" viewBox="0 0 958 344"><style>
+.gv-svg{font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif;font-size:11px;}
+.gv-svg .gv-cluster{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:5 4;}
+.gv-svg .gv-cluster.gv-sent{fill:#eff6ff;stroke:#3b82f6;stroke-dasharray:none;}
+.gv-svg .gv-cluster.gv-dim{opacity:.4;}
+.gv-svg .gv-shape{stroke-width:1.4;}
+.gv-svg .gv-node{cursor:pointer;}
+.gv-svg .gv-node text{fill:#111827;pointer-events:none;}
+.gv-svg .gv-node .gv-sub{fill:#4b5563;font-size:9.5px;}
+.gv-svg .gv-k-home text,.gv-svg .gv-k-room text,.gv-svg .gv-k-branch text,.gv-svg .gv-k-intent text{font-weight:700;}
+.gv-svg .gv-flow .gv-shape{fill:#fff;stroke:#64748b;}
+.gv-svg .gv-flow .gv-t1{font-size:11.5px;font-weight:600;}
+.gv-svg .gv-k-branch .gv-shape{fill:#f1f5f9;stroke:#94a3b8;}
+.gv-svg .gv-pn.gv-o-fail .gv-shape{stroke:#b91c1c;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-impossible .gv-shape{stroke:#6d28d9;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-warn .gv-shape{stroke:#b45309;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-planned .gv-shape,.gv-svg .gv-pl.gv-o-planned .gv-shape,.gv-svg .gv-pl.gv-o-skipped .gv-shape{stroke-dasharray:4 3;}
+
+.gv-svg .gv-node.gv-dim{opacity:.26;}
+.gv-svg .gv-node.gv-used .gv-shape{stroke:#dc2626;stroke-width:3;}
+.gv-svg .gv-node.gv-sel .gv-shape{stroke:#111827;stroke-width:3.2;}
+.gv-svg .gv-tag rect{fill:#dc2626;}
+.gv-svg .gv-tag text{fill:#fff;font-size:9px;font-weight:700;}
+.gv-svg .gv-path{fill:none;stroke:#64748b;stroke-width:1.3;}
+.gv-svg .gv-e.gv-dim{opacity:.12;}
+.gv-svg .gv-e[data-label="affects variable"] .gv-path,.gv-svg .gv-e[data-label="observed by"] .gv-path{opacity:.4;stroke-width:.9;}
+.gv-svg .gv-e.gv-hot{opacity:1;}
+.gv-svg .gv-e.gv-hot .gv-path{stroke-width:2.6;opacity:1;}
+.gv-svg .gv-e.gv-hidden{display:none;}
+.gv-svg .gv-elabel{font-size:8.5px;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;}
+.gv-svg.gv-far .gv-elabel{display:none;}
+.gv-svg.gv-mid .gv-rail-label{display:none;}
+.gv-svg .gv-e.gv-dim .gv-elabel{display:none;}
+.gv-svg .gv-title{font-size:15px;font-weight:700;fill:#111827;}
+.gv-svg .gv-subtitle{font-size:11.5px;fill:#4b5563;}
+.gv-svg .gv-legend text{font-size:10.5px;fill:#1f2937;}
+.gv-svg .gv-k-home .gv-shape{fill:#e5e7eb;stroke:#374151;}
+.gv-svg .gv-k-room .gv-shape{fill:#dbeafe;stroke:#1d4ed8;}
+.gv-svg .gv-k-device .gv-shape{fill:#cffafe;stroke:#0e7490;}
+.gv-svg .gv-k-action .gv-shape{fill:#ffedd5;stroke:#c2410c;}
+.gv-svg .gv-k-property .gv-shape{fill:#f3e8ff;stroke:#7e22ce;}
+.gv-svg .gv-k-environment .gv-shape{fill:#dcfce7;stroke:#15803d;}
+.gv-svg .gv-k-variable .gv-shape{fill:#fce7f3;stroke:#be185d;}
+.gv-svg .gv-k-intent .gv-shape{fill:#e5e7eb;stroke:#374151;}
+.gv-svg .gv-k-goal .gv-shape{fill:#dbeafe;stroke:#1d4ed8;}
+.gv-svg .gv-k-guard .gv-shape{fill:#fef9c3;stroke:#a16207;}
+.gv-svg .gv-pl.gv-o-ok .gv-shape{fill:#dcfce7;stroke:#15803d;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-warn .gv-shape{fill:#fef3c7;stroke:#b45309;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-fail .gv-shape{fill:#fee2e2;stroke:#b91c1c;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-impossible .gv-shape{fill:#ede9fe;stroke:#6d28d9;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-planned .gv-shape{fill:#f1f5f9;stroke:#475569;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-skipped .gv-shape{fill:#f1f5f9;stroke:#64748b;stroke-width:1.8;}
+.gv-svg .gv-e[data-label="contains"] .gv-path{stroke:#64748b;}.gv-svg .gv-e[data-label="contains"] .gv-elabel{fill:#64748b;}
+.gv-svg .gv-e[data-label="has action"] .gv-path{stroke:#c2410c;}.gv-svg .gv-e[data-label="has action"] .gv-elabel{fill:#c2410c;}
+.gv-svg .gv-e[data-label="has property"] .gv-path{stroke:#7e22ce;}.gv-svg .gv-e[data-label="has property"] .gv-elabel{fill:#7e22ce;}
+.gv-svg .gv-e[data-label="has environment"] .gv-path{stroke:#15803d;}.gv-svg .gv-e[data-label="has environment"] .gv-elabel{fill:#15803d;}
+.gv-svg .gv-e[data-label="has variable"] .gv-path{stroke:#15803d;}.gv-svg .gv-e[data-label="has variable"] .gv-elabel{fill:#15803d;}
+.gv-svg .gv-e[data-label="acts upon"] .gv-path{stroke:#7e22ce;stroke-dasharray:4 3;}.gv-svg .gv-e[data-label="acts upon"] .gv-elabel{fill:#7e22ce;}
+.gv-svg .gv-e[data-label="affects variable"] .gv-path{stroke:#be185d;stroke-dasharray:5 3;}.gv-svg .gv-e[data-label="affects variable"] .gv-elabel{fill:#be185d;}
+.gv-svg .gv-e[data-label="observed by"] .gv-path{stroke:#0e7490;stroke-dasharray:5 3;}.gv-svg .gv-e[data-label="observed by"] .gv-elabel{fill:#0e7490;}
+.gv-svg .gv-e[data-label="guard"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="guard"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="trigger"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="trigger"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="scope"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="scope"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="recurrence"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="recurrence"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="termination"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="termination"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="filter"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="filter"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="plan"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="plan"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="then"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="then"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="after_goal"] .gv-path{stroke:#1d4ed8;stroke-dasharray:6 3;}.gv-svg .gv-e[data-label="after_goal"] .gv-elabel{fill:#1d4ed8;}
+.gv-svg .gv-e[data-label="with_goal"] .gv-path{stroke:#1d4ed8;stroke-dasharray:2 3;}.gv-svg .gv-e[data-label="with_goal"] .gv-elabel{fill:#1d4ed8;}
+.gv-svg .gv-e[data-label="intent"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="intent"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="context"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="context"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="goals"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="goals"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="actions"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="actions"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="result"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="result"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-flow.gv-node.gv-sel .gv-shape{stroke:#111827;stroke-width:3.2;}
+</style><rect width="958" height="344" fill="#ffffff"/><text x="24" y="26" class="gv-title">Error funnel of G2 (HomeBench only)</text><text x="24" y="45" class="gv-subtitle">feasible gold parts, step by step</text><g transform="translate(24,60)"><g><text x="180" y="27" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">gold parts (feasible)<title>gold parts (feasible)</title></text><g><rect x="190" y="13" width="518" height="20" rx="3" fill="#9ec5f4"/><title>gold parts (feasible): 720 of 720 gold parts (100%)</title></g><text x="722" y="27" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">720 parts (100%)</text><text x="180" y="57" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">answered by the LLM (no inf…<title>answered by the LLM (no infrastructure failure)</title></text><g><rect x="190" y="43" width="518" height="20" rx="3" fill="#86b6ef"/><title>answered by the LLM (no infrastructure failure): 720 of 720 gold parts (100%)</title></g><text x="722" y="57" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">720 parts (100%)</text><text x="180" y="87" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">reached segmentation<title>reached segmentation</title></text><g><rect x="190" y="73" width="518" height="20" rx="3" fill="#5598e7"/><title>reached segmentation: 720 of 720 gold parts (100%)</title></g><text x="722" y="87" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">720 parts (100%)</text><text x="180" y="117" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">reached structuring<title>reached structuring</title></text><g><rect x="190" y="103" width="515.1111111111111" height="20" rx="3" fill="#3987e5"/><title>reached structuring: 716 of 720 gold parts (99.4%)</title></g><text x="722" y="117" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">716 parts (99.4%)</text><text x="180" y="147" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">reached planning<title>reached planning</title></text><g><rect x="190" y="133" width="395.2222222222222" height="20" rx="3" fill="#2a78d6"/><title>reached planning: 550 of 720 gold parts (76.4%)</title></g><text x="722" y="147" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">550 parts (76.4%)</text><text x="180" y="177" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">reached execution<title>reached execution</title></text><g><rect x="190" y="163" width="369.22222222222223" height="20" rx="3" fill="#1c5cab"/><title>reached execution: 514 of 720 gold parts (71.4%)</title></g><text x="722" y="177" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">514 parts (71.4%)</text><text x="180" y="207" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">passed<title>passed</title></text><g><rect x="190" y="193" width="332.3888888888889" height="20" rx="3" fill="#184f95"/><title>passed: 463 of 720 gold parts (64.3%)</title></g><text x="722" y="207" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">463 parts (64.3%)</text></g></g><g class="gv-legend" transform="translate(24,296)"><g transform="translate(0,0)"><rect width="20" height="12" rx="2" fill="#3987e5" stroke="#3987e5" stroke-width="3" opacity="1"/><text x="26" y="10">parts that reached each step (n = gold parts); the steps are ordered, so the ramp is by order</text></g></g></svg>

@@ -844,6 +844,336 @@ def scenario_projector(s: Shots) -> None:
         b.call("Emulation.clearDeviceMetricsOverride")
 
 
+
+# -- the Metrics tab -----------------------------------------------------------------------------------------------
+
+METRICS_HB_RUNS = "G2,H2,X2,M3,G,H"
+METRICS_NOTES: Dict[str, Any] = {"label_px": {}}
+
+
+def metrics_size(s: Shots, width: int, height: int) -> str:
+    """Set the viewport to ``width`` x ``height`` for the next shots and return the file-name tag."""
+    s.browser.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 1, "mobile": False})
+    return f"metrics_{width}x{height}"
+
+
+def metrics_open(s: Shots, route: str, ready: str) -> None:
+    """Open a Metrics route and wait until the page is ready and ``ready`` (a JS condition) holds."""
+    s.open(route, ready="#metrics-root[data-ready]")
+    s.browser.wait_for(ready)
+    time.sleep(0.4)
+
+
+def metrics_no_overflow(s: Shots, where: str) -> None:
+    """Fail when the page scrolls sideways (a chart or table wider than the window must scroll inside itself)."""
+    expect(s.browser.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), f"{where}: the page overflows sideways")
+
+
+def metrics_labels(s: Shots, tag: str, name: str, selector: str) -> None:
+    """Record the smallest rendered label (px) of the chart ``selector`` for the legibility notes."""
+    px = label_px(s, selector)
+    METRICS_NOTES["label_px"][f"{tag}:{name}"] = round(px, 1)
+    log.info("%s %s: smallest label %.1f px", tag, name, px)
+
+
+def metrics_catalog(s: Shots, width: int, height: int) -> None:
+    """Catalog: the filters shrink the table (suite and a dimension, multi-select) and a selection is made."""
+    b = s.browser
+    tag = metrics_size(s, width, height)
+    metrics_open(s, "metrics", "document.querySelectorAll('.tbl-catalog tbody tr').length === 24")
+    expect(b.evaluate("document.querySelectorAll('.chip-filter').length") >= 20, "the catalog shows its filter chips")
+    # 1. Suite = HomeBench, then decoding = free OR iri_trie_v2 (two values of one dimension are alternatives).
+    b.click(".chip-filter[data-filter=suite][data-value=homebench]")
+    b.wait_for("document.querySelectorAll('.tbl-catalog tbody tr').length === 20")
+    b.click(".chip-filter[data-filter=decoding][data-value=free]")
+    free = b.evaluate("document.querySelectorAll('.tbl-catalog tbody tr').length")
+    b.click(".chip-filter[data-filter=decoding][data-value=iri_trie_v2]")
+    both = b.evaluate("document.querySelectorAll('.tbl-catalog tbody tr').length")
+    expect(free == 11 and both == 15, f"multi-select filter: free {free} (want 11), free + iri_trie_v2 {both} (want 15: 11 free + 4 trie v2 of HomeBench)")
+    # 2. Select two runs inside the filter; the bar counts them and the hash remembers filters and selection.
+    for run in ("G2", "M3"):
+        b.click(f"input[data-run={run}]")
+    sel = b.evaluate("document.querySelector('.cat-selbar b').textContent")
+    expect(sel.startswith("2 selected"), f"selection bar: {sel!r}")
+    hash_now = b.evaluate("location.hash")
+    expect("sel=" in hash_now and "f.decoding=" in hash_now, f"filters and selection are in the hash: {hash_now}")
+    metrics_no_overflow(s, f"catalog at {width}")
+    viewport_shot(s, f"{tag}_catalog", width, height)
+
+
+def metrics_run(s: Shots, width: int, height: int) -> None:
+    """Per-run view of G2: D40 panel order, headline dot plot with the floor on the case rows only, collapsed secondary panels."""
+    b = s.browser
+    tag = metrics_size(s, width, height)
+    metrics_open(s, "metrics/run/homebench/G2", "document.querySelector('[data-chart=headline-score] .mc-dot')")
+    info = b.evaluate("""(() => { const panels = [...document.querySelectorAll('.mpanel')];
+      const chart = document.querySelector('[data-chart=headline-score]');
+      return {order: panels.map(p => p.dataset.panel), open: panels.filter(p => p.open).map(p => p.dataset.panel),
+              dots: chart.querySelectorAll('.mc-dot').length, floors: chart.querySelectorAll('line[stroke-dasharray]').length,
+              n: chart.textContent.includes('n=393'), only: document.querySelector('.mpanel-errors').textContent.includes('HomeBench only')}; })()""")
+    expect(info["order"] == ["score", "official", "parts", "cost", "decoding", "errors"], f"panel order: {info['order']}")
+    expect(info["open"] == ["score", "official", "parts"], f"headline panels open, the others collapsed: {info['open']}")
+    expect(info["dots"] == 5 and info["floors"] == 3, f"headline: 2 overall dots + 3 case dots, floor on the 3 case rows only: {info}")
+    expect(info["n"] and info["only"], f"every dot shows its n, the errors panel is labelled HomeBench only: {info}")
+    inside = b.evaluate("""(() => { const c = document.querySelector('[data-chart=headline-score]');
+      const floors = [...c.querySelectorAll('line[stroke-dasharray]')].map(l => +l.getAttribute('x1'));
+      const grid = [...c.querySelectorAll('line[stroke="#e1e0d9"]')].map(l => +l.getAttribute('x1'));
+      return Math.max(...floors) <= Math.max(...grid) + 0.5; })()""")
+    expect(inside, "the do-nothing floor of infeasible requests (100%) lies inside the axis")
+    metrics_no_overflow(s, f"run at {width}")
+    metrics_labels(s, tag, "run headline", "[data-chart=headline-score]")
+    viewport_shot(s, f"{tag}_run", width, height)
+    # The secondary panels open on request (cost: stage bar; errors: stage bar, codes, funnel).
+    b.evaluate("document.querySelectorAll('.mpanel-cost > summary, .mpanel-decoding > summary, .mpanel-errors > summary').forEach(x => x.click())")
+    b.wait_for("document.querySelector('.mpanel-errors [data-chart=stackbars-stage]') && document.querySelector('.mpanel-cost [data-chart=stage-time]')")
+    if width == 1920:
+        s.shot(f"{tag}_run_secondary", ".metrics-body", max_height=2600)
+
+
+def metrics_compare_side(s: Shots, width: int, height: int) -> None:
+    """Side by side on six HomeBench runs, then the feasible-only view that carries the floor."""
+    b = s.browser
+    tag = metrics_size(s, width, height)
+    metrics_open(s, f"metrics/compare?runs={METRICS_HB_RUNS}&mode=side", "document.querySelectorAll('.suite-panel .mc-dot').length === 6")
+    tabs = b.evaluate("[...document.querySelectorAll('.mode-tab')].map(x => x.textContent)")
+    expect(tabs == ["Side by side", "Paired vs baseline", "Grouped by dimension"], f"the three modes are named in the UI: {tabs}")
+    expect(b.evaluate("document.querySelectorAll('.suite-panel').length") == 1, "one panel for one suite")
+    expect(b.evaluate("document.querySelectorAll('.suite-panel [data-chart^=headline] line[stroke-dasharray]').length") == 0, "no floor on the overall rate")
+    metrics_no_overflow(s, f"side by side at {width}")
+    metrics_labels(s, tag, "side overall", "[data-chart^=headline]")
+    viewport_shot(s, f"{tag}_compare_side", width, height)
+    b.click(".mini-tab[data-case=feasible]")
+    b.wait_for("document.querySelectorAll('[data-chart$=feasible] line[stroke-dasharray]').length === 6")
+    viewport_shot(s, f"{tag}_compare_side_feasible_floor", width, height)
+
+
+def metrics_compare_paired(s: Shots, width: int, height: int) -> None:
+    """Paired vs baseline: flips bar and matrix, McNemar p marked uncorrected, a flips cell drills down to both arms' episodes."""
+    b = s.browser
+    tag = metrics_size(s, width, height)
+    metrics_open(s, f"metrics/compare?runs={METRICS_HB_RUNS}&mode=paired&bl=homebench:G2",
+                 "document.querySelector('[data-chart=flip-bars] .mc-click') && document.querySelector('[data-chart^=flip-matrix] .mc-click')")
+    info = b.evaluate("""(() => ({baseline: document.querySelector('[data-picker=baseline-homebench]').value,
+      rows: document.querySelectorAll('[data-chart=flip-bars] g.mc-click').length / 2, p: document.querySelector('[data-chart=flip-bars]').textContent.includes('uncorrected'),
+      matrices: document.querySelectorAll('.matrix-block').length}))()""")
+    expect(info["baseline"] == "G2" and info["rows"] == 5 and info["p"] and info["matrices"] == 2, f"paired view: {info}")
+    metrics_no_overflow(s, f"paired at {width}")
+    metrics_labels(s, tag, "flip bars", "[data-chart=flip-bars]")
+    viewport_shot(s, f"{tag}_compare_paired", width, height)
+    # A matrix cell (case matrix, the second cell is `gained` of the first row) opens its episodes: as many as it
+    # says, with both arms' replays linked on every row.
+    b.evaluate("document.querySelectorAll('[data-chart^=flip-matrix-case] g.mc-click')[1].dispatchEvent(new MouseEvent('click'))")
+    b.wait_for("document.querySelector('#drawer:not([hidden]) .tbl-drill tbody tr')")
+    drill = b.evaluate("""(() => ({count: document.querySelector('.drill-count').textContent, warn: document.querySelectorAll('#drawer .note-bad').length,
+      rows: document.querySelectorAll('#drawer .tbl-drill tbody tr').length, links: document.querySelectorAll('#drawer .tbl-drill tbody tr:first-child a.replay-link').length}))()""")
+    expect(drill["warn"] == 0 and drill["links"] == 2 and drill["rows"] > 0, f"flips drill-down: {drill}")
+    log.info("flips drill-down: %s", drill)
+    viewport_shot(s, f"{tag}_drilldown_flips", width, height)
+
+
+ALL_HB = "gpt-5-mini,gpt-5-nano,M1,M2,M4,M3-laptop,F,M3,G,H,G2,H2,G2-M1,H2-M1,M1-fep,M1-4B,G2-M1-4B,M1-gemma4B,G2-M1-gemma4B,X2"
+
+
+def metrics_compare_grouped(s: Shots, width: int, height: int) -> None:
+    """Grouped by decoding over the 20 HomeBench runs: a dot per run, a pooled effect of 9 pairs."""
+    b = s.browser
+    tag = metrics_size(s, width, height)
+    metrics_open(s, f"metrics/compare?runs={ALL_HB}&mode=grouped&dim=homebench:decoding",
+                 "document.querySelector('.pooled') && document.querySelectorAll('.suite-panel [data-chart^=headline] .mc-dot').length === 20")
+    pooled = b.evaluate("document.querySelector('.pooled').textContent")
+    expect("9 pairs" in pooled and "differ in decoding alone" in pooled, f"pooled effect: {pooled!r}")
+    metrics_no_overflow(s, f"grouped at {width}")
+    viewport_shot(s, f"{tag}_compare_grouped", width, height)
+
+
+def metrics_grouped_refusal(s: Shots) -> None:
+    """Grouping by a setting no pair differs in alone: the pooled effect is refused with the backend's reason on screen."""
+    b = s.browser
+    metrics_open(s, "metrics/compare?runs=M3,G2,M1-4B&mode=grouped&dim=homebench:hardware", "document.querySelector('.suite-panel .note-warn')")
+    text = b.evaluate("document.querySelector('.suite-panel').textContent")
+    expect("No pooled effect" in text and not b.evaluate("document.querySelector('.pooled')"), f"refusal expected: {text[:300]!r}")
+    METRICS_NOTES["refusal_text"] = b.evaluate("document.querySelector('.suite-panel .note-warn').textContent")
+
+
+def metrics_suites(s: Shots, width: int, height: int) -> None:
+    """HomeBench and SimuHome runs selected together: two panels, never one chart; flagged SimuHome runs marked."""
+    b = s.browser
+    tag = metrics_size(s, width, height)
+    metrics_open(s, "metrics/compare?runs=G2,H2,S-M3,S-G2&mode=side&flagged=1",
+                 "document.querySelectorAll('.suite-panel').length === 2 && document.querySelectorAll('.suite-panel [data-chart^=headline] .mc-dot').length === 4")
+    info = b.evaluate("""(() => ({panels: [...document.querySelectorAll('.suite-panel')].map(p => p.dataset.suite),
+      mixed: [...document.querySelectorAll('.mchart')].some(c => /S-G2/.test(c.textContent) && /H2/.test(c.textContent)),
+      hollow: document.querySelector('.suite-panel[data-suite=simuhome] circle[fill="#ffffff"]') !== null,
+      strip: document.querySelector('.suite-panel[data-suite=simuhome] .flag-strip') !== null}))()""")
+    expect(info["panels"] == ["homebench", "simuhome"] and info["hollow"] and info["strip"] and not info["mixed"], f"two panels, flagged runs hollow and listed: {info}")
+    metrics_no_overflow(s, f"two suites at {width}")
+    viewport_shot(s, f"{tag}_compare_two_suites", width, height)
+    # By default the flagged SimuHome runs are left out and the note says why, with a one-click include.
+    metrics_open(s, "metrics/compare?runs=S-M3,S-G2&mode=side", "document.querySelector('.suite-panel .excluded-note')")
+    expect(b.evaluate("document.querySelectorAll('.suite-panel [data-chart^=headline] .mc-dot').length") == 1, "default: the different-episode-set run is left out")
+    # SimuHome paired: the paper's pair, S-M3 -> S-G2 (27 gained, 13 lost, p 0.038); a different-set run is kept and flagged.
+    metrics_open(s, "metrics/compare?runs=S-M3,S-G2&mode=paired&bl=simuhome:S-M3", "document.querySelector('[data-chart=flip-bars] .mc-click')")
+    text = b.evaluate("document.querySelector('[data-chart=flip-bars]').textContent")
+    expect("27" in text and "13" in text and "0.038" in text, f"S-M3 vs S-G2: 27 gained, 13 lost, p 0.038: {text}")
+    # The gained bar (27 episodes) opens exactly those episodes, grouped by query type, both arms' replays linked.
+    b.evaluate("document.querySelectorAll('[data-chart=flip-bars] g.mc-click')[1].dispatchEvent(new MouseEvent('click'))")
+    b.wait_for("document.querySelector('#drawer:not([hidden]) .tbl-drill tbody tr')")
+    drill = b.evaluate("""(() => ({count: document.querySelector('.drill-count').textContent, head: [...document.querySelectorAll('#drawer th')].map(x => x.textContent.toLowerCase()),
+      links: document.querySelectorAll('#drawer .tbl-drill tbody tr:first-child a.replay-link').length}))()""")
+    expect(drill["count"].startswith("27 episodes (the cell counts 27)") and "query type" in drill["head"] and drill["links"] == 2, f"SimuHome flips drill-down: {drill}")
+    b.click("#drawer .drawer-head button")
+    viewport_shot(s, f"{tag}_compare_simuhome_paired", width, height)
+
+
+def metrics_glossary(s: Shots, width: int, height: int) -> None:
+    """The glossary is one click away: the ? next to a metric, and the top bar button."""
+    b = s.browser
+    tag = metrics_size(s, width, height)
+    metrics_open(s, "metrics/run/homebench/G2", "document.querySelector('.mpanel-score [data-chart=headline-score]')")
+    b.click(".mpanel-score .fold > summary")
+    b.wait_for("document.querySelector('.mpanel-score .tbl-metrics .gl-btn[data-metric=pass_rate]')")
+    b.click(".mpanel-score .tbl-metrics .gl-btn[data-metric=pass_rate]")
+    b.wait_for("document.querySelector('#drawer:not([hidden]) .gl-card[data-metric=pass_rate]')")
+    card = b.evaluate("document.querySelector('.gl-card').textContent")
+    for word in ("Definition", "Formula", "Unit", "Direction", "What caps or inflates it", "Do-nothing floor"):
+        expect(word in card, f"glossary card lacks {word!r}: {card[:200]}")
+    viewport_shot(s, f"{tag}_glossary", width, height)
+    b.click("#drawer .drawer-head button")
+    b.click("#btn-glossary")
+    b.wait_for("document.querySelector('#drawer:not([hidden]) .gl-search')")
+
+
+def metrics_drill(s: Shots, width: int, height: int) -> None:
+    """A heatmap cell opens exactly its episodes; one episode links into the existing replay."""
+    b = s.browser
+    tag = metrics_size(s, width, height)
+    metrics_open(s, "metrics/compare?runs=G2,H2,X2&mode=side", "document.querySelector('.analysis')")
+    b.click(".analysis > summary")
+    b.wait_for("document.querySelector('[data-chart^=heat] g.mc-click')")
+    want = b.evaluate("document.querySelector('[data-chart^=heat] g.mc-click title').textContent")
+    b.evaluate("document.querySelector('[data-chart^=heat] g.mc-click').dispatchEvent(new MouseEvent('click'))")
+    b.wait_for("document.querySelector('#drawer:not([hidden]) .tbl-drill tbody tr')")
+    got = b.evaluate("document.querySelector('.drill-count').textContent")
+    expect(b.evaluate("document.querySelectorAll('#drawer .note-bad').length") == 0, f"cell {want!r} vs list {got!r}")
+    viewport_shot(s, f"{tag}_drilldown_heatmap", width, height)
+    href = b.evaluate("document.querySelector('#drawer .replay-link').getAttribute('href')")
+    b.evaluate("document.querySelector('#drawer .replay-link').click()")
+    b.wait_for("document.querySelector('.episode-view')")
+    expect(b.evaluate("location.hash") == href and b.evaluate("document.getElementById('metrics-root').hidden"), "the link opens the existing replay")
+    b.evaluate("history.back()")
+    b.wait_for("document.querySelector('#metrics-root:not([hidden]) .suite-panel')")
+
+
+def metrics_heat_home(s: Shots, width: int, height: int) -> None:
+    """The widest chart (a heatmap with a column per home): it scrolls inside its frame instead of shrinking its text."""
+    b = s.browser
+    metrics_size(s, width, height)
+    metrics_open(s, "metrics/compare?runs=G2,H2,X2&mode=side", "document.querySelector('.analysis')")
+    b.click(".analysis > summary")
+    b.wait_for("document.querySelector('select[aria-label=Category]')")
+    b.evaluate("(() => { const sel = document.querySelector('select[aria-label=Category]'); sel.value = 'home'; sel.dispatchEvent(new Event('change')); })()")
+    b.wait_for("document.querySelector('[data-chart=heat-home]')")
+    info = b.evaluate("""(() => { const svg = document.querySelector('[data-chart=heat-home] svg.mc-svg'); const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+      const stage = svg.parentElement; return {scale, min: Math.min(...[...svg.querySelectorAll('text')].map(t => parseFloat(t.getAttribute('font-size') || 11) * scale)),
+        scrolls: stage.scrollWidth > stage.clientWidth}; })()""")
+    expect(info["min"] >= 9 and info["scrolls"], f"a wide heatmap keeps readable text and scrolls inside its frame: {info}")
+    metrics_no_overflow(s, f"home heatmap at {width}")
+    METRICS_NOTES.setdefault("heat_home", {})[f"{width}x{height}"] = info
+
+
+def metrics_legibility(s: Shots, width: int, height: int) -> None:
+    """Record the smallest rendered font size (px) of every chart of a comparison with all its analyses open."""
+    b = s.browser
+    tag = metrics_size(s, width, height)
+    metrics_open(s, f"metrics/compare?runs={METRICS_HB_RUNS}&mode=paired&bl=homebench:G2", "document.querySelector('[data-chart=flip-bars]')")
+    metrics_open_all(s)
+    sizes = b.evaluate("""(() => Object.fromEntries([...document.querySelectorAll('#metrics-root .mchart')].map(c => {
+      const svg = c.querySelector('svg.mc-svg'); const scale = svg.getBoundingClientRect().width / svg.viewBox.baseVal.width;
+      const px = [...svg.querySelectorAll('text')].map(t => parseFloat(t.getAttribute('font-size') || 11) * scale);
+      return [c.dataset.chart, Math.round(Math.min(...px) * 10) / 10]; })))()""")
+    METRICS_NOTES.setdefault("font_px", {})[tag] = sizes
+    log.info("%s smallest font per chart (px): %s", tag, sizes)
+
+
+def scenario_metrics(s: Shots) -> None:
+    """The Metrics tab at 1280x720 and 1920x1080: catalog, per-run, the three comparison modes, two suites, glossary, drill-downs."""
+    out = s.out
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        for width, height in PROJECTOR_SIZES:
+            for step in (metrics_catalog, metrics_run, metrics_compare_side, metrics_compare_paired, metrics_compare_grouped, metrics_suites,
+                         metrics_glossary, metrics_drill):
+                log.info("%s at %dx%d", step.__name__, width, height)
+                step(s, width, height)
+            metrics_heat_home(s, width, height)
+            metrics_legibility(s, width, height)
+        metrics_grouped_refusal(s)
+    finally:
+        s.browser.call("Emulation.clearDeviceMetricsOverride")
+    log.info("metrics notes: %s", json.dumps({k: v for k, v in METRICS_NOTES.items() if k != "font_px"}))
+
+
+
+def metrics_open_all(s: Shots, rounds: int = 4) -> None:
+    """Open every fold of the page (nested ones appear after their parent opens, so repeat) and wait for the loads."""
+    b = s.browser
+    for _ in range(rounds):
+        b.evaluate("document.querySelectorAll('#metrics-root details').forEach(d => { d.open = true; })")
+        time.sleep(1.2)
+    bad = b.evaluate("[...document.querySelectorAll('#metrics-root .note-bad')].map(n => n.textContent)")
+    expect(not bad, f"a panel failed to load: {bad}")
+
+
+def metrics_export_all(s: Shots, name: str, kinds: Dict[str, int]) -> None:
+    """Export every chart of the page as SVG and PNG through its own API; check both parse; keep one sample per kind."""
+    import base64
+    import xml.etree.ElementTree as ET
+    b = s.browser
+    ids = b.evaluate("[...document.querySelectorAll('#metrics-root .mchart')].map(c => c.dataset.chart)")
+    for index, chart_id in enumerate(ids):
+        svg_text = b.evaluate(f"document.querySelectorAll('#metrics-root .mchart')[{index}].graphApi.exportSvg()")
+        png_b64 = b.evaluate(f"""document.querySelectorAll('#metrics-root .mchart')[{index}].graphApi.exportPng().then(blob => new Promise(done => {{
+          const reader = new FileReader(); reader.onload = () => done(reader.result.split(',')[1]); reader.readAsDataURL(blob); }}))""")
+        root = ET.fromstring(svg_text.split("?>", 1)[1])
+        has_style = any(e.tag.endswith("style") for e in root.iter())
+        shapes = len([e for e in root.iter() if e.tag.endswith(("rect", "circle", "line", "polyline"))])
+        png = base64.b64decode(png_b64)
+        expect(has_style and shapes > 3 and png.startswith(b"\x89PNG") and len(png) > 2000, f"{name}/{chart_id}: export looks wrong (style {has_style}, {shapes} shapes, png {len(png)} bytes)")
+        kind = chart_id.split("-")[0] if not chart_id.startswith("flip") else "-".join(chart_id.split("-")[:2])
+        kinds[kind] = kinds.get(kind, 0) + 1
+        if kinds[kind] == 1:
+            (s.out / "metrics_exports").mkdir(parents=True, exist_ok=True)
+            (s.out / "metrics_exports" / f"{kind}.svg").write_text(svg_text, encoding="utf-8")
+            (s.out / "metrics_exports" / f"{kind}.png").write_bytes(png)
+    log.info("%s: exported %d charts (SVG and PNG)", name, len(ids))
+
+
+def scenario_metrics_export(s: Shots) -> None:
+    """Open every analysis of a run, of a paired comparison and of a SimuHome one, and export every chart."""
+    b = s.browser
+    s.out.mkdir(parents=True, exist_ok=True)
+    kinds: Dict[str, int] = {}
+    # 1. A run: headline, official, parts, group dots, stage time, stage and code bars, funnel.
+    metrics_open(s, "metrics/run/homebench/G2", "document.querySelector('[data-chart=headline-score]')")
+    metrics_open_all(s)
+    metrics_export_all(s, "run G2", kinds)
+    # 2. A paired comparison with every analysis: flips, matrices, heatmap, cost, stages, tokens, decoding, failures.
+    metrics_open(s, f"metrics/compare?runs={METRICS_HB_RUNS}&mode=paired&bl=homebench:G2", "document.querySelector('[data-chart=flip-bars]')")
+    metrics_open_all(s)
+    for want in ("flip-bars", "flip-matrix", "heat", "cost-vs-success", "stage-time", "stage-tokens", "decoding", "stackbars-stage", "stackbars-code", "funnel"):
+        expect(b.evaluate(f"document.querySelector('#metrics-root [data-chart^={want}]') !== null"), f"no chart {want} on the comparison page")
+    metrics_export_all(s, "paired HomeBench", kinds)
+    # 3. SimuHome: the paired pair and the analyses that apply (no taxonomy: said so).
+    metrics_open(s, "metrics/compare?runs=S-M3,S-G2&mode=paired&bl=simuhome:S-M3&flagged=1", "document.querySelector('[data-chart=flip-bars]')")
+    metrics_open_all(s)
+    expect("HomeBench only" in b.evaluate("document.querySelector('.suite-panel[data-suite=simuhome]').textContent"), "SimuHome says the taxonomy is HomeBench only")
+    metrics_export_all(s, "paired SimuHome", kinds)
+    metrics_open(s, "metrics/run/simuhome/S-G2", "document.querySelector('[data-chart=headline-score]')")
+    metrics_open_all(s)
+    metrics_export_all(s, "run S-G2", kinds)
+    log.info("charts exported per kind: %s", kinds)
+
+
 SCENARIOS: Dict[str, Callable[[Shots], None]] = {
     "selectors": scenario_selectors, "trie": scenario_trie, "genre": scenario_genre,
     "captured": scenario_captured, "other": scenario_other, "walkthrough": scenario_walkthrough,
@@ -854,6 +1184,7 @@ SCENARIOS: Dict[str, Callable[[Shots], None]] = {
     "slots": scenario_slots, "trie_candidates": scenario_trie_candidates, "timing": scenario_timing,
     "timing_export": scenario_timing_export, "home_rooms": scenario_home_rooms,
     "steps_colour": scenario_steps_colour, "projector": scenario_projector,
+    "metrics": scenario_metrics, "metrics_export": scenario_metrics_export,
 }
 
 

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" class="gv-svg gv-export" width="1058" height="298" viewBox="0 0 1058 298"><style>
+.gv-svg{font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif;font-size:11px;}
+.gv-svg .gv-cluster{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:5 4;}
+.gv-svg .gv-cluster.gv-sent{fill:#eff6ff;stroke:#3b82f6;stroke-dasharray:none;}
+.gv-svg .gv-cluster.gv-dim{opacity:.4;}
+.gv-svg .gv-shape{stroke-width:1.4;}
+.gv-svg .gv-node{cursor:pointer;}
+.gv-svg .gv-node text{fill:#111827;pointer-events:none;}
+.gv-svg .gv-node .gv-sub{fill:#4b5563;font-size:9.5px;}
+.gv-svg .gv-k-home text,.gv-svg .gv-k-room text,.gv-svg .gv-k-branch text,.gv-svg .gv-k-intent text{font-weight:700;}
+.gv-svg .gv-flow .gv-shape{fill:#fff;stroke:#64748b;}
+.gv-svg .gv-flow .gv-t1{font-size:11.5px;font-weight:600;}
+.gv-svg .gv-k-branch .gv-shape{fill:#f1f5f9;stroke:#94a3b8;}
+.gv-svg .gv-pn.gv-o-fail .gv-shape{stroke:#b91c1c;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-impossible .gv-shape{stroke:#6d28d9;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-warn .gv-shape{stroke:#b45309;stroke-width:2.4;}
+.gv-svg .gv-pn.gv-o-planned .gv-shape,.gv-svg .gv-pl.gv-o-planned .gv-shape,.gv-svg .gv-pl.gv-o-skipped .gv-shape{stroke-dasharray:4 3;}
+
+.gv-svg .gv-node.gv-dim{opacity:.26;}
+.gv-svg .gv-node.gv-used .gv-shape{stroke:#dc2626;stroke-width:3;}
+.gv-svg .gv-node.gv-sel .gv-shape{stroke:#111827;stroke-width:3.2;}
+.gv-svg .gv-tag rect{fill:#dc2626;}
+.gv-svg .gv-tag text{fill:#fff;font-size:9px;font-weight:700;}
+.gv-svg .gv-path{fill:none;stroke:#64748b;stroke-width:1.3;}
+.gv-svg .gv-e.gv-dim{opacity:.12;}
+.gv-svg .gv-e[data-label="affects variable"] .gv-path,.gv-svg .gv-e[data-label="observed by"] .gv-path{opacity:.4;stroke-width:.9;}
+.gv-svg .gv-e.gv-hot{opacity:1;}
+.gv-svg .gv-e.gv-hot .gv-path{stroke-width:2.6;opacity:1;}
+.gv-svg .gv-e.gv-hidden{display:none;}
+.gv-svg .gv-elabel{font-size:8.5px;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;}
+.gv-svg.gv-far .gv-elabel{display:none;}
+.gv-svg.gv-mid .gv-rail-label{display:none;}
+.gv-svg .gv-e.gv-dim .gv-elabel{display:none;}
+.gv-svg .gv-title{font-size:15px;font-weight:700;fill:#111827;}
+.gv-svg .gv-subtitle{font-size:11.5px;fill:#4b5563;}
+.gv-svg .gv-legend text{font-size:10.5px;fill:#1f2937;}
+.gv-svg .gv-k-home .gv-shape{fill:#e5e7eb;stroke:#374151;}
+.gv-svg .gv-k-room .gv-shape{fill:#dbeafe;stroke:#1d4ed8;}
+.gv-svg .gv-k-device .gv-shape{fill:#cffafe;stroke:#0e7490;}
+.gv-svg .gv-k-action .gv-shape{fill:#ffedd5;stroke:#c2410c;}
+.gv-svg .gv-k-property .gv-shape{fill:#f3e8ff;stroke:#7e22ce;}
+.gv-svg .gv-k-environment .gv-shape{fill:#dcfce7;stroke:#15803d;}
+.gv-svg .gv-k-variable .gv-shape{fill:#fce7f3;stroke:#be185d;}
+.gv-svg .gv-k-intent .gv-shape{fill:#e5e7eb;stroke:#374151;}
+.gv-svg .gv-k-goal .gv-shape{fill:#dbeafe;stroke:#1d4ed8;}
+.gv-svg .gv-k-guard .gv-shape{fill:#fef9c3;stroke:#a16207;}
+.gv-svg .gv-pl.gv-o-ok .gv-shape{fill:#dcfce7;stroke:#15803d;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-warn .gv-shape{fill:#fef3c7;stroke:#b45309;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-fail .gv-shape{fill:#fee2e2;stroke:#b91c1c;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-impossible .gv-shape{fill:#ede9fe;stroke:#6d28d9;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-planned .gv-shape{fill:#f1f5f9;stroke:#475569;stroke-width:1.8;}
+.gv-svg .gv-pl.gv-o-skipped .gv-shape{fill:#f1f5f9;stroke:#64748b;stroke-width:1.8;}
+.gv-svg .gv-e[data-label="contains"] .gv-path{stroke:#64748b;}.gv-svg .gv-e[data-label="contains"] .gv-elabel{fill:#64748b;}
+.gv-svg .gv-e[data-label="has action"] .gv-path{stroke:#c2410c;}.gv-svg .gv-e[data-label="has action"] .gv-elabel{fill:#c2410c;}
+.gv-svg .gv-e[data-label="has property"] .gv-path{stroke:#7e22ce;}.gv-svg .gv-e[data-label="has property"] .gv-elabel{fill:#7e22ce;}
+.gv-svg .gv-e[data-label="has environment"] .gv-path{stroke:#15803d;}.gv-svg .gv-e[data-label="has environment"] .gv-elabel{fill:#15803d;}
+.gv-svg .gv-e[data-label="has variable"] .gv-path{stroke:#15803d;}.gv-svg .gv-e[data-label="has variable"] .gv-elabel{fill:#15803d;}
+.gv-svg .gv-e[data-label="acts upon"] .gv-path{stroke:#7e22ce;stroke-dasharray:4 3;}.gv-svg .gv-e[data-label="acts upon"] .gv-elabel{fill:#7e22ce;}
+.gv-svg .gv-e[data-label="affects variable"] .gv-path{stroke:#be185d;stroke-dasharray:5 3;}.gv-svg .gv-e[data-label="affects variable"] .gv-elabel{fill:#be185d;}
+.gv-svg .gv-e[data-label="observed by"] .gv-path{stroke:#0e7490;stroke-dasharray:5 3;}.gv-svg .gv-e[data-label="observed by"] .gv-elabel{fill:#0e7490;}
+.gv-svg .gv-e[data-label="guard"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="guard"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="trigger"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="trigger"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="scope"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="scope"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="recurrence"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="recurrence"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="termination"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="termination"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="filter"] .gv-path{stroke:#a16207;}.gv-svg .gv-e[data-label="filter"] .gv-elabel{fill:#a16207;}
+.gv-svg .gv-e[data-label="plan"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="plan"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="then"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="then"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="after_goal"] .gv-path{stroke:#1d4ed8;stroke-dasharray:6 3;}.gv-svg .gv-e[data-label="after_goal"] .gv-elabel{fill:#1d4ed8;}
+.gv-svg .gv-e[data-label="with_goal"] .gv-path{stroke:#1d4ed8;stroke-dasharray:2 3;}.gv-svg .gv-e[data-label="with_goal"] .gv-elabel{fill:#1d4ed8;}
+.gv-svg .gv-e[data-label="intent"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="intent"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="context"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="context"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="goals"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="goals"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="actions"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="actions"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-e[data-label="result"] .gv-path{stroke:#475569;}.gv-svg .gv-e[data-label="result"] .gv-elabel{fill:#475569;}
+.gv-svg .gv-flow.gv-node.gv-sel .gv-shape{stroke:#111827;stroke-width:3.2;}
+</style><rect width="1058" height="298" fill="#ffffff"/><text x="24" y="26" class="gv-title">Gained and lost against G2</text><text x="24" y="45" class="gv-subtitle">episodes both runs scored</text><g transform="translate(24,60)"><g><text x="412" y="14" font-size="10" text-anchor="end" fill="#52514e" font-weight="400">lost: baseline passed, run failed</text><text x="428" y="14" font-size="10" text-anchor="start" fill="#52514e" font-weight="400">gained: baseline failed, run passed</text><text x="180" y="41" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">H2<title>H2</title></text><g class="mc-click" tabindex="0" role="button"><rect x="328.58620689655174" y="27" width="90.41379310344828" height="18" rx="3" fill="#e34948"/><rect x="190" y="22" width="230" height="30" fill="transparent"/><title>H2: lost 57 episodes (n=393)</title></g><g class="mc-click" tabindex="0" role="button"><rect x="421" y="27" width="72.96551724137932" height="18" rx="3" fill="#2a78d6"/><rect x="420" y="22" width="230" height="30" fill="transparent"/><title>H2: gained 46 episodes (n=393)</title></g><text x="323.58620689655174" y="41" font-size="10.5" text-anchor="end" fill="#0b0b0b" font-weight="700">57</text><text x="498.9655172413793" y="41" font-size="10.5" text-anchor="start" fill="#0b0b0b" font-weight="700">46</text><text x="664" y="41" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">change -2.8 pp; p = 0.324 (uncorrected); n=393</text><text x="180" y="71" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">X2<title>X2</title></text><g class="mc-click" tabindex="0" role="button"><rect x="328.58620689655174" y="57" width="90.41379310344828" height="18" rx="3" fill="#e34948"/><rect x="190" y="52" width="230" height="30" fill="transparent"/><title>X2: lost 57 episodes (n=393)</title></g><g class="mc-click" tabindex="0" role="button"><rect x="421" y="57" width="88.82758620689656" height="18" rx="3" fill="#2a78d6"/><rect x="420" y="52" width="230" height="30" fill="transparent"/><title>X2: gained 56 episodes (n=393)</title></g><text x="323.58620689655174" y="71" font-size="10.5" text-anchor="end" fill="#0b0b0b" font-weight="700">57</text><text x="514.8275862068965" y="71" font-size="10.5" text-anchor="start" fill="#0b0b0b" font-weight="700">56</text><text x="664" y="71" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">change -0.3 pp; p = 1.000 (uncorrected); n=393</text><text x="180" y="101" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">M3<title>M3</title></text><g class="mc-click" tabindex="0" role="button"><rect x="235" y="87" width="184" height="18" rx="3" fill="#e34948"/><rect x="190" y="82" width="230" height="30" fill="transparent"/><title>M3: lost 116 episodes (n=393)</title></g><g class="mc-click" tabindex="0" role="button"><rect x="421" y="87" width="52.3448275862069" height="18" rx="3" fill="#2a78d6"/><rect x="420" y="82" width="230" height="30" fill="transparent"/><title>M3: gained 33 episodes (n=393)</title></g><text x="230" y="101" font-size="10.5" text-anchor="end" fill="#0b0b0b" font-weight="700">116</text><text x="478.3448275862069" y="101" font-size="10.5" text-anchor="start" fill="#0b0b0b" font-weight="700">33</text><text x="664" y="101" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">change -21.1 pp; p &lt;0.001 (uncorrected); n=393</text><text x="180" y="131" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">G<title>G</title></text><g class="mc-click" tabindex="0" role="button"><rect x="317.48275862068965" y="117" width="101.51724137931035" height="18" rx="3" fill="#e34948"/><rect x="190" y="112" width="230" height="30" fill="transparent"/><title>G: lost 64 episodes (n=388)</title></g><g class="mc-click" tabindex="0" role="button"><rect x="421" y="117" width="47.58620689655173" height="18" rx="3" fill="#2a78d6"/><rect x="420" y="112" width="230" height="30" fill="transparent"/><title>G: gained 30 episodes (n=388)</title></g><text x="312.48275862068965" y="131" font-size="10.5" text-anchor="end" fill="#0b0b0b" font-weight="700">64</text><text x="473.58620689655174" y="131" font-size="10.5" text-anchor="start" fill="#0b0b0b" font-weight="700">30</text><text x="664" y="131" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">change -8.8 pp; p &lt;0.001 (uncorrected); n=388</text><text x="180" y="161" font-size="11" text-anchor="end" fill="#0b0b0b" font-weight="600">H<title>H</title></text><g class="mc-click" tabindex="0" role="button"><rect x="285.7586206896552" y="147" width="133.24137931034483" height="18" rx="3" fill="#e34948"/><rect x="190" y="142" width="230" height="30" fill="transparent"/><title>H: lost 84 episodes (n=393)</title></g><g class="mc-click" tabindex="0" role="button"><rect x="421" y="147" width="61.862068965517246" height="18" rx="3" fill="#2a78d6"/><rect x="420" y="142" width="230" height="30" fill="transparent"/><title>H: gained 39 episodes (n=393)</title></g><text x="280.7586206896552" y="161" font-size="10.5" text-anchor="end" fill="#0b0b0b" font-weight="700">84</text><text x="487.86206896551727" y="161" font-size="10.5" text-anchor="start" fill="#0b0b0b" font-weight="700">39</text><text x="664" y="161" font-size="10.5" text-anchor="start" fill="#52514e" font-weight="400">change -11.5 pp; p &lt;0.001 (uncorrected); n=393</text><line x1="420" y1="18" x2="420" y2="172" stroke="#c3c2b7" stroke-width="1"/></g></g><g class="gv-legend" transform="translate(24,250)"><g transform="translate(0,0)"><rect width="20" height="12" rx="2" fill="#e34948" stroke="#e34948" stroke-width="3" opacity="1"/><text x="26" y="10">lost</text></g><g transform="translate(64,0)"><rect width="20" height="12" rx="2" fill="#2a78d6" stroke="#2a78d6" stroke-width="3" opacity="1"/><text x="26" y="10">gained</text></g></g></svg>
