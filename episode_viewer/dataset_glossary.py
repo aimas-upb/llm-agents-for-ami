@@ -143,7 +143,8 @@ def _official_entries() -> List[Dict[str, Any]]:
                "sum(tp) / sum(gold)", "fraction (0-1)", "higher", caveat),
         _entry("official_f1", "F1 (strict, micro)", "official", _H,
                "The harmonic mean of the micro precision and recall.",
-               "2PR / (P + R)", "fraction (0-1)", "higher", caveat),
+               "2PR / (P + R)", "fraction (0-1)", "higher",
+               caveat + " F1 has no interval: it is not a proportion of independent trials."),
         _entry("official_n", "Episodes in the official metrics", "official", _H,
                "Episodes with a homebench block (the episodes the official metrics are "
                "computed over).", "count", "episodes", "neutral",
@@ -482,12 +483,47 @@ def _pair_entries() -> List[Dict[str, Any]]:
     ]
 
 
+#: (rate column, name, family, suites, formula of the interval, trials are not independent)
+_INTERVALS = (
+    ("official_em", "official exact match", "official", _H,
+     "Wilson(episodes with em, official_n)", False),
+    ("official_precision", "official precision", "official", _H, "Wilson(tp, pred)", True),
+    ("official_recall", "official recall", "official", _H, "Wilson(tp, gold)", True),
+    ("part_rate", "part rate", "parts", _H, "Wilson(parts ok, parts)", True),
+    ("feasible_part_rate", "feasible part rate", "parts", _H,
+     "Wilson(feasible parts ok, feasible parts)", True),
+    ("infeasible_part_rate", "infeasible part rate", "parts", _H,
+     "Wilson(infeasible parts ok, infeasible parts)", True),
+    ("pass_rate_extra", "pass rate with the extra reading", "score", _H,
+     "Wilson(passed with the extra reading, scored)", False),
+    ("goal_rate", "goals verified", "score", _S, "Wilson(goals verified, goals)", True),
+    ("em", "exact match of a bucket", "official", _H, "Wilson(episodes with em, n)", False),
+    ("precision", "precision of a bucket", "official", _H, "Wilson(tp, pred)", True),
+    ("recall", "recall of a bucket", "official", _H, "Wilson(tp, gold)", True),
+)
+
+
+def _interval_entries() -> List[Dict[str, Any]]:
+    """The 95% Wilson interval columns of the rates that are proportions (F1 and the means have
+    none)."""
+    out = []
+    for rate, name, family, suites, formula, clustered in _INTERVALS:
+        caveat = ("Tokens, parts or goals of one episode are not independent trials, so the interval "
+                  "is narrower than the truth: read it as indicative." if clustered else
+                  "Episodes are the trials; wide when the group is small.")
+        for end, which in (("low", "Lower"), ("high", "Upper")):
+            out.append(_entry(f"{rate}_ci_{end}", f"{name}, 95% interval, {end}", family, suites,
+                              f"{which} end of the 95% Wilson score interval of the {name}.",
+                              formula + ", z = 1.96", "fraction (0-1)", "higher", caveat))
+    return out
+
+
 def metric_entries() -> List[Dict[str, Any]]:
     """Every glossary entry, sorted by (family order, id) so the file does not depend on the
     order the helpers run in."""
     entries = (_score_entries() + _official_entries() + _part_entries() + _cost_entries()
                + _decoding_entries() + _error_entries() + _coverage_entries()
-               + _pair_entries())
+               + _pair_entries() + _interval_entries())
     order = {key: i for i, (key, _) in enumerate(FAMILIES)}
     return sorted(entries, key=lambda e: (order[e["family"]], e["id"]))
 

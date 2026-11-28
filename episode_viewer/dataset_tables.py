@@ -267,15 +267,20 @@ RUN_COLUMNS: Dict[str, Tuple[str, ...]] = {
         ["run", "suite", "family", *_DIMENSION_COLUMNS, "structuring_model", "structuring_serving",
          "hardware_where", "hardware_gpu", "episodes_expected", "episodes_present", "complete",
          "flags"] + list(RATE_COLUMNS)
-        + ["pass_rate_extra", "official_n", "official_em", "official_precision",
-           "official_recall", "official_f1", "guard_aware_available", "parts_total", "part_rate",
-           "feasible_part_rate", "infeasible_part_rate"] + TIME_COLUMNS),
+        + ["pass_rate_extra", "pass_rate_extra_ci_low", "pass_rate_extra_ci_high", "official_n",
+           "official_em", "official_em_ci_low", "official_em_ci_high", "official_precision",
+           "official_precision_ci_low", "official_precision_ci_high", "official_recall",
+           "official_recall_ci_low", "official_recall_ci_high", "official_f1",
+           "guard_aware_available", "parts_total", "part_rate", "part_rate_ci_low",
+           "part_rate_ci_high", "feasible_part_rate", "feasible_part_rate_ci_low",
+           "feasible_part_rate_ci_high", "infeasible_part_rate", "infeasible_part_rate_ci_low",
+           "infeasible_part_rate_ci_high"] + TIME_COLUMNS),
     SIMUHOME: tuple(
         ["run", "suite", "family", *_DIMENSION_COLUMNS, "structuring_model", "structuring_serving",
          "hardware_where", "hardware_gpu", "episodes_expected", "episodes_present", "complete",
          "flags"] + list(RATE_COLUMNS)
-        + ["goals_verified", "goals_total", "goal_rate", "check_rate_mean",
-           "execution_check_rate", "judge_rate"] + TIME_COLUMNS
+        + ["goals_verified", "goals_total", "goal_rate", "goal_rate_ci_low", "goal_rate_ci_high",
+           "check_rate_mean", "execution_check_rate", "judge_rate"] + TIME_COLUMNS
         + ["stage_sum_mean_s", "stage_sum_median_s", "stage_sum_p95_s", "passed_per_hour"]),
 }
 RUN_METRICS: Dict[str, Tuple[str, ...]] = {
@@ -331,14 +336,35 @@ def _identity_cells(run: RunData, flags: Sequence[str], complete: bool) -> Dict[
     return out
 
 
+def interval_cells(prefix: str, ok: Optional[int], total: Optional[int]) -> Dict[str, Any]:
+    """``<prefix>_ci_low`` / ``<prefix>_ci_high``: the 95% Wilson interval of ``ok`` out of
+    ``total`` trials, both empty when there are none."""
+    interval = ml.wilson_interval(ok, total) if total else None
+    low, high = interval if interval else (None, None)
+    return {f"{prefix}_ci_low": low, f"{prefix}_ci_high": high}
+
+
+def official_intervals(row: Mapping[str, Any], prefix: str = "") -> Dict[str, Any]:
+    """The Wilson intervals of one official score row (`hbm.score`): EM over the episodes, precision
+    over the predicted tokens, recall over the gold tokens. F1 has none (it is not a proportion)."""
+    n = row.get("n") or 0
+    em_ok = round(row["em"] * n) if row.get("em") is not None else None
+    return {**interval_cells(f"{prefix}em", em_ok, n),
+            **interval_cells(f"{prefix}precision", row.get("tp"), row.get("pred")),
+            **interval_cells(f"{prefix}recall", row.get("tp"), row.get("gold"))}
+
+
 def _official_cells(run: RunData) -> Dict[str, Any]:
-    """Strict official EM / P / R / F1 of a run over every eval with a ``homebench`` block."""
+    """Strict official EM / P / R / F1 of a run over every eval with a ``homebench`` block, with
+    the Wilson intervals of EM, precision and recall."""
     blocks = [e["homebench"] for e in run.evals.values() if e.get("homebench")]
     row = (ml.official_scores(blocks) or {}).get(hbm.ALL) or {}
-    return {"official_n": row.get("n"), "official_em": row.get("em"),
-            "official_precision": row.get("precision"), "official_recall": row.get("recall"),
-            "official_f1": row.get("f1"),
-            "guard_aware_available": int(ml.official_scores(blocks, ml.GUARD_AWARE) is not None)}
+    out = {"official_n": row.get("n"), "official_em": row.get("em"),
+           "official_precision": row.get("precision"), "official_recall": row.get("recall"),
+           "official_f1": row.get("f1"),
+           "guard_aware_available": int(ml.official_scores(blocks, ml.GUARD_AWARE) is not None)}
+    out.update(official_intervals(row, "official_"))
+    return out
 
 
 def part_counts(run: RunData, case: Optional[str] = None) -> Dict[str, int]:
@@ -365,9 +391,14 @@ def _part_headline(run: RunData) -> Dict[str, Any]:
     """The three part rates of a run's headline row and the number of parts."""
     c = part_counts(run)
     total = c["feasible"] + c["infeasible"]
-    return {"parts_total": total, "part_rate": _ratio(c["feasible_ok"] + c["infeasible_ok"], total),
-            "feasible_part_rate": _ratio(c["feasible_ok"], c["feasible"]),
-            "infeasible_part_rate": _ratio(c["infeasible_ok"], c["infeasible"])}
+    ok = c["feasible_ok"] + c["infeasible_ok"]
+    out = {"parts_total": total, "part_rate": _ratio(ok, total),
+           "feasible_part_rate": _ratio(c["feasible_ok"], c["feasible"]),
+           "infeasible_part_rate": _ratio(c["infeasible_ok"], c["infeasible"])}
+    out.update(interval_cells("part_rate", ok, total))
+    out.update(interval_cells("feasible_part_rate", c["feasible_ok"], c["feasible"]))
+    out.update(interval_cells("infeasible_part_rate", c["infeasible_ok"], c["infeasible"]))
+    return out
 
 
 def _simuhome_cells(run: RunData, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -384,6 +415,7 @@ def _simuhome_cells(run: RunData, rows: List[Dict[str, Any]]) -> Dict[str, Any]:
         "execution_check_rate": st.mean(exec_checks) if exec_checks else None,
         "judge_rate": st.mean(judges) if judges else None}
     # 2. The stage-sum cost of the SimuHome summary script (a run with no stage meters has none).
+    out.update(interval_cells("goal_rate", verified, goals))
     try:
         cost = ml.simuhome_cost(text_rows)
     except (ValueError, KeyError, ZeroDivisionError, st.StatisticsError):
@@ -406,7 +438,11 @@ def run_row(run: RunData, rows: List[Dict[str, Any]], flags: Sequence[str],
         out.update(_official_cells(run))
         out.update(_part_headline(run))
         scored = [e for e in run.evals.values() if e and ml.is_scored(e.get("score"))]
-        out["pass_rate_extra"] = ml.pass_rate_extra(scored)
+        extra = ml.pass_rate_extra(scored)
+        out["pass_rate_extra"] = extra
+        out.update(interval_cells("pass_rate_extra",
+                                  None if extra is None else round(extra * len(scored)),
+                                  len(scored)))
     else:
         out.update(_simuhome_cells(run, rows))
     return out
@@ -457,8 +493,9 @@ def _natural(text: str) -> Tuple[Any, ...]:
 
 # -- official metrics and part rates ----------------------------------------------------------
 
-OFFICIAL_COLUMNS = ("run", "suite", "reading", "bucket", "available", "n", "em", "precision",
-                    "recall", "f1", "tp", "pred", "gold")
+OFFICIAL_COLUMNS = ("run", "suite", "reading", "bucket", "available", "n", "em", "em_ci_low",
+                    "em_ci_high", "precision", "precision_ci_low", "precision_ci_high", "recall",
+                    "recall_ci_low", "recall_ci_high", "f1", "tp", "pred", "gold")
 
 
 def official_rows(run: RunData) -> List[Dict[str, Any]]:
@@ -476,7 +513,7 @@ def official_rows(run: RunData) -> List[Dict[str, Any]]:
             continue
         for bucket, row in scores.items():
             out.append({"run": run.label, "suite": run.suite, "reading": reading,
-                        "bucket": bucket, "available": 1, **row})
+                        "bucket": bucket, "available": 1, **row, **official_intervals(row)})
     return out
 
 

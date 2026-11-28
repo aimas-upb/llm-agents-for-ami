@@ -556,7 +556,9 @@ def _homebench_tables(runs: Sequence[RunData]) -> List[Table]:
         t.make_table("run_official_homebench", HOMEBENCH, "Official EM/P/R/F1 per run and bucket, "
                      "strict and guard-aware readings (guard-aware unavailable: no eval has it)",
                      t.OFFICIAL_COLUMNS, [o for r in runs for o in t.official_rows(r)],
-                     ["n", "em", "precision", "recall", "f1", "tp", "pred", "gold"]),
+                     ["n", "em", "em_ci_low", "em_ci_high", "precision", "precision_ci_low",
+                      "precision_ci_high", "recall", "recall_ci_low", "recall_ci_high", "f1",
+                      "tp", "pred", "gold"]),
         t.make_table("run_part_rates_homebench", HOMEBENCH, "Part rates per run, case and kind "
                      "of part with counts and Wilson interval (our definitions)",
                      t.PART_RATE_COLUMNS, [p for r in runs for p in t.part_rate_rows(r)],

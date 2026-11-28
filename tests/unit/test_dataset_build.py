@@ -594,6 +594,9 @@ def test_simuhome_run_and_pair_tables_on_known_data(fx: Fixture):
     # 5 scored episodes, one goal each, verified when the episode passed (3 of 5)
     assert (runs["s1"]["goals_verified"], runs["s1"]["goals_total"]) == ("3", "5")
     assert float(runs["s1"]["goal_rate"]) == pytest.approx(0.6)
+    low, high = ml.wilson_interval(3, 5)
+    assert float(runs["s1"]["goal_rate_ci_low"]) == pytest.approx(low)
+    assert float(runs["s1"]["goal_rate_ci_high"]) == pytest.approx(high)
     assert float(runs["s1"]["check_rate_mean"]) == pytest.approx(0.6)
     # 2. The pair row, worked out by hand in SH_A / SH_B.
     pair = read_csv(fx.out / "tables" / "pairs_simuhome.csv")[0]
@@ -644,6 +647,11 @@ def test_homebench_official_part_and_taxonomy_tables_on_known_data(fx: Fixture):
     assert float(row["precision"]) == pytest.approx(3 / 4)
     assert float(row["recall"]) == pytest.approx(3 / 4)
     assert official[("h1", "strict", "error_multi")]["em"] == ""
+    assert official[("h1", "strict", "error_multi")]["em_ci_low"] == ""
+    for name, (ok, total) in {"em": (2, 3), "precision": (3, 4), "recall": (3, 4)}.items():
+        low, high = ml.wilson_interval(ok, total)
+        assert float(row[f"{name}_ci_low"]) == pytest.approx(low), name
+        assert float(row[f"{name}_ci_high"]) == pytest.approx(high), name
     guard = official[("h1", "guard_aware", "all")]
     assert guard["available"] == "0" and guard["em"] == ""
     # 2. The run row and the guard-aware flag.
@@ -654,6 +662,16 @@ def test_homebench_official_part_and_taxonomy_tables_on_known_data(fx: Fixture):
     assert float(runs["h1"]["feasible_part_rate"]) == pytest.approx(2 / 3)
     assert float(runs["h1"]["infeasible_part_rate"]) == pytest.approx(1.0)
     assert float(runs["h1"]["pass_rate_extra"]) == pytest.approx(2 / 3)
+    # every proportion has its Wilson interval: EM over 3 episodes, precision and recall over 4
+    # tokens, the three part rates over their parts, the extra reading over the 3 scored episodes
+    for column, (ok, total) in {"official_em": (2, 3), "official_precision": (3, 4),
+                                "official_recall": (3, 4), "part_rate": (5, 6),
+                                "feasible_part_rate": (2, 3), "infeasible_part_rate": (3, 3),
+                                "pass_rate_extra": (2, 3)}.items():
+        low, high = ml.wilson_interval(ok, total)
+        assert float(runs["h1"][f"{column}_ci_low"]) == pytest.approx(low), column
+        assert float(runs["h1"][f"{column}_ci_high"]) == pytest.approx(high), column
+    assert "official_f1_ci_low" not in runs["h1"], "F1 is not a proportion: no interval"
     # parts: 2 scored-with-block episodes x (1 feasible, 1 infeasible) ... scored = 3 (h1)
     # 3. Part rates with counts and interval.
     rates = {(r["run"], r["case"], r["kind"]): r
