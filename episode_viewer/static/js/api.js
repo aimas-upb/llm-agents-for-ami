@@ -13,9 +13,16 @@ export async function get(path) {
   const response = await fetch(`/api${path}`);
   if (!response.ok) {
     let detail = response.statusText;
+    let code = null;
     try { detail = (await response.json()).detail || detail; } catch (_) { /* not JSON */ }
+    // The Metrics routes answer {code, message, ...}: show the message, keep the code for the caller.
+    if (detail && typeof detail === "object") {
+      code = detail.code || null;
+      detail = detail.message || JSON.stringify(detail);
+    }
     const error = new Error(`${response.status}: ${detail}`);
     error.status = response.status;
+    error.code = code;
     throw error;
   }
   const data = await response.json();

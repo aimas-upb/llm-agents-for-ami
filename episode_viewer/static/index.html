@@ -13,6 +13,12 @@
     <h1>Episode Replay Viewer</h1>
     <span class="badge b-info" title="Every route of the backend is a GET">read-only</span>
     <span class="topbar-note">HomeBench / SimuHome experiment episodes, replayed step by step</span>
+    <!-- The two views: the step-by-step replay and the Metrics tab over the offline dataset. -->
+    <nav class="topnav" aria-label="views">
+      <a id="nav-replay" href="#/homebench">Replay</a>
+      <a id="nav-metrics" href="#/metrics">Metrics</a>
+    </nav>
+    <button id="btn-glossary" class="btn btn-small" hidden title="What every metric means">Glossary</button>
   </header>
 
   <div class="layout">
@@ -55,6 +61,9 @@
       <div id="episode"></div>
     </main>
   </div>
+
+  <!-- The Metrics tab (metrics.js) takes the whole page while it is shown: the replay's selectors are hidden. -->
+  <div id="metrics-root" class="metrics-root" hidden></div>
 
   <script type="module" src="/static/js/main.js"></script>
 </body>

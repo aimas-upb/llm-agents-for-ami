@@ -36,6 +36,16 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+/**
+ * Replace the content of `el` with `children`: strings, nodes and arrays of them (flattened), with null,
+ * undefined and false skipped. The safe form of `replaceChildren`, which would write "null" as text.
+ */
+export function fill(el, ...children) {
+  el.replaceChildren();
+  append(el, children);
+  return el;
+}
+
 /** Remove everything inside `el`. */
 export function clear(el) {
   el.replaceChildren();

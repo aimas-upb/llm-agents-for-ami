@@ -17,6 +17,8 @@
 import { episodePath, get, listEpisodes } from "./api.js";
 import { badge, clear, h, note } from "./dom.js";
 import { renderEpisode } from "./episode.js";
+import { hideMetrics, lastMetricsHash, showMetrics, wireTopBar } from "./metrics.js";
+import { isMetricsHash } from "./metricsfmt.js";
 
 const PAGE_SIZE = 200;
 const $ = (id) => document.getElementById(id);
@@ -26,8 +28,10 @@ const $ = (id) => document.getElementById(id);
 // the episode list, which a filter change reloads without leaving the route.
 // `tab` is null until the URL or the user names one; an episode then opens on its own default
 // (Steps, or Raw JSON for an episode the step views cannot draw).
+// `lastReplay` is the hash of the last replay view, so the top bar's Replay link returns to it
+// after a visit to the Metrics tab.
 const state = { suite: null, run: null, episode: null, tab: null, items: [], total: 0,
-  ticket: 0, listTicket: 0, runs: [] };
+  ticket: 0, listTicket: 0, runs: [], lastReplay: null };
 
 // -- the hash ------------------------------------------------------------------------------------------
 
@@ -182,8 +186,26 @@ async function openEpisode() {
 
 // -- routing ------------------------------------------------------------------------------------------------
 
+/** Show the Metrics tab or the replay: the layout and the top bar follow the hash. */
+function showView(metrics) {
+  document.querySelector(".layout").hidden = metrics;
+  $("btn-glossary").hidden = !metrics;
+  $("nav-metrics").classList.toggle("active", metrics);
+  $("nav-replay").classList.toggle("active", !metrics);
+}
+
 /** Load whatever the hash names, loading only what changed since the last route. */
 async function route() {
+  // 0. The Metrics tab has its own routes (`#/metrics...`); it owns the page while it is shown.
+  if (isMetricsHash(location.hash)) {
+    state.ticket += 1;     // a replay request still in flight must not draw into the hidden page
+    showView(true);
+    await showMetrics();
+    return;
+  }
+  hideMetrics();
+  showView(false);
+  state.lastReplay = location.hash;
   const wanted = parseHash();
   const ticket = ++state.ticket;
   const suiteChanged = wanted.suite !== state.suite || !state.runs.length;
@@ -224,6 +246,10 @@ async function init() {
     $(id).addEventListener("change", () => loadEpisodes());
   }
   $("ep-more").addEventListener("click", () => loadEpisodes(true));
+  // The two views of the top bar return to where each one was left.
+  $("nav-replay").addEventListener("click", (event) => { event.preventDefault(); location.hash = state.lastReplay || `#/${health.suites[0]}`; });
+  $("nav-metrics").addEventListener("click", (event) => { event.preventDefault(); location.hash = lastMetricsHash(); });
+  wireTopBar();
   window.addEventListener("hashchange", route);
   if (!location.hash.startsWith("#/")) location.hash = `#/${health.suites[0]}`;
   else await route();
