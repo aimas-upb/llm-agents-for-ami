@@ -56,16 +56,21 @@ RESULT_ROOTS: Dict[str, str] = {
 MODEL_STEPS = ("segmentation", "structuring", "planning", "profiling", "guarding",
                "response", "judge")
 # Values of the dimensions a run can be grouped by (a new value is a registry change).
-DECODINGS = ("free", "iri_trie", "iri_trie_v2", "genre", "genre_v2", "xgrammar",
-             "xgrammar_v2")
+# The decoding axis of run.json -> (method, version): the one table that `episode_viewer.families`
+# and a run's ``family`` are both told from (trie v1 and v2 write the same method in the record, so
+# the axis value is the version authority at run level).
+DECODING_METHODS: Dict[str, Tuple[str, int]] = {
+    "free": ("free", 0), "iri_trie": ("iri_trie", 1), "iri_trie_v2": ("iri_trie", 2),
+    "genre": ("genre", 1), "genre_v2": ("genre", 2), "xgrammar": ("xgrammar", 2),
+    "xgrammar_v2": ("xgrammar", 2)}
+DECODINGS = tuple(DECODING_METHODS)
 SERVINGS = ("ollama", "hf_bf16", "openai")
 WHERES = ("fep", "laptop", "openai_api")
-# The one-letter code of each suite and the label of each decoding family
-# (`episode_viewer.families`): a run's ``family`` is told by its suite and decoding.
-_SUITE_CODE = {HOMEBENCH: "HB", SIMUHOME: "SH"}
-_DECODING_FAMILY = {"free": "FREE", "iri_trie": "TRIE1", "iri_trie_v2": "TRIE2",
-                    "genre": "GENRE1", "genre_v2": "GENRE2", "xgrammar": "XGR2",
-                    "xgrammar_v2": "XGR2"}
+# The code of each suite and the label of each method in a shape-family id such as ``HB-TRIE2``
+# (`episode_viewer.families` reads both from here): a run's ``family`` is told by its suite and
+# decoding.
+SUITE_CODE = {HOMEBENCH: "HB", SIMUHOME: "SH"}
+METHOD_LABEL = {"free": "FREE", "iri_trie": "TRIE", "genre": "GENRE", "xgrammar": "XGR"}
 
 RUN_FIELDS = ("label", "suite", "folder", "family", "description", "label_source", "keys",
               "models", "structuring_serving", "decoding", "context", "prompt",
@@ -185,8 +190,10 @@ def canonical_model(raw: str) -> str:
 def expected_family(suite: str, decoding: str) -> str:
     """The shape-family id of a run (``HB-TRIE2``), told by suite and decoding exactly as
     `episode_viewer.families.family_id` tells it; ``unknown`` for a value it does not know."""
-    code, label = _SUITE_CODE.get(suite), _DECODING_FAMILY.get(decoding)
-    return f"{code}-{label}" if code and label else "unknown"
+    code, method = SUITE_CODE.get(suite), DECODING_METHODS.get(decoding)
+    if not code or not method:
+        return "unknown"
+    return f"{code}-{METHOD_LABEL[method[0]]}{method[1] or ''}"
 
 
 # -- loading and validation ------------------------------------------------------------------

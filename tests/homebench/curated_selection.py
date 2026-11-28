@@ -48,6 +48,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from tests.simuhome.bench import arm_registry
+from tests.simuhome.bench import metric_library as ml
+
 ROOT = Path(__file__).resolve().parents[2]
 HARNESS = ROOT / "tests" / "homebench" / "results" / "harness"
 CURATED = ROOT / "tests" / "homebench" / "curated"
@@ -57,6 +60,19 @@ RERUN_PREFIX = "rerun."
 
 
 # -- the arms ---------------------------------------------------------------------------
+
+REGISTRY = arm_registry.load_registry()
+
+
+def registry_folder(key: str) -> str:
+    """The run folder (under results/harness) of the arm this script calls ``key``, from the arm
+    registry (its ``curated_selection`` key). `arm_registry.UnknownArmError` if no run has it."""
+    for entry in REGISTRY.runs:
+        if entry["keys"].get("curated_selection") == key:
+            return Path(entry["folder"]).name
+    raise arm_registry.UnknownArmError(
+        f"no run of the arm registry has curated_selection key {key!r}")
+
 
 @dataclass(frozen=True)
 class Arm:
@@ -75,17 +91,17 @@ class Arm:
 
 
 ARM_LIST = (
-    Arm("M3", "fep400.M3", f"{VARIANTS}/homebench.ecai.M3.yaml", "local",
+    Arm("M3", registry_folder("M3"), f"{VARIANTS}/homebench.ecai.M3.yaml", "local",
         "M3, free structuring, DeepSeek-R1-7B (control of G2 / H2 / X2)"),
-    Arm("G2", "fep.trie-v2", f"{VARIANTS}/homebench.ecai.M3.pv-trie-v2.yaml", "local",
+    Arm("G2", registry_folder("G2"), f"{VARIANTS}/homebench.ecai.M3.pv-trie-v2.yaml", "local",
         "G2, iri_trie_v2, DeepSeek-R1-7B"),
-    Arm("H2", "fep.genre-v2", f"{VARIANTS}/homebench.ecai.M3.pv-genre-v2.yaml", "fep",
+    Arm("H2", registry_folder("H2"), f"{VARIANTS}/homebench.ecai.M3.pv-genre-v2.yaml", "fep",
         "H2, genre_v2, DeepSeek-R1-7B (Hugging Face bf16)"),
-    Arm("X2", "fep.xgrammar-v2", f"{VARIANTS}/homebench.ecai.M3.pv-xgrammar.yaml", "fep",
+    Arm("X2", registry_folder("X2"), f"{VARIANTS}/homebench.ecai.M3.pv-xgrammar.yaml", "fep",
         "X2, xgrammar_v2, DeepSeek-R1-7B (Hugging Face bf16)"),
-    Arm("M1", "fep.m1", f"{VARIANTS}/homebench.ecai.M1.yaml", "local",
+    Arm("M1", registry_folder("M1"), f"{VARIANTS}/homebench.ecai.M1.yaml", "local",
         "M1-fep, free structuring, Qwen3-8B (control of H2-M1)"),
-    Arm("H2M1", "fep.genre-v2-m1", f"{VARIANTS}/homebench.ecai.M1.pv-genre-v2.yaml", "fep",
+    Arm("H2M1", registry_folder("H2M1"), f"{VARIANTS}/homebench.ecai.M1.pv-genre-v2.yaml", "fep",
         "H2-M1, genre_v2, Qwen3-8B (Hugging Face bf16)"),
 )
 ARMS: Dict[str, Arm] = {arm.key: arm for arm in ARM_LIST}
@@ -134,7 +150,7 @@ def load_run(run_dir: Path) -> Dict[str, Row]:
         except (OSError, ValueError):
             continue
         score = data.get("score", 0)
-        verdict = "infra" if score < 0 else "pass" if score == 1 else "fail"
+        verdict = ml.verdict_of_score(score)
         stat = stats.get(data["episode"], {})
         rows[data["episode"]] = Row(
             verdict, stat.get("primary_code", ""), data.get("case", ""),

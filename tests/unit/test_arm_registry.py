@@ -317,17 +317,18 @@ class TestShippedRegistry:
 
     def test_experiments_summary_keys_and_labels_agree(self, shipped):
         module = load_script("experiments_summary")
-        for key, (folder, text) in module.RUNS.items():
+        if not hasattr(module, "REGISTRY"):
+            pytest.skip("experiments_summary.py is the pre-registry version (rewiring uncommitted)")
+        # The script's RUNS is read from the registry (key -> folder name): every key must name the
+        # run whose registry entry carries it, and the registry's keys are exactly the script's.
+        for key, folder in module.RUNS.items():
             entry = shipped.by_folder(f"{ar.RESULT_ROOTS['homebench']}/{folder}")
             assert entry["keys"]["experiments_summary"] == key
-            # The map's text starts with the label, except for the two runs whose bare label
-            # was decided by hand ("M3 laptop" -> M3-laptop, "F json_v2 (laptop)" -> F).
-            if entry["label"] not in ("M3-laptop",):
-                assert text.startswith(entry["label"]), (key, text, entry["label"])
-        # Every key the script has is in the registry (the registry may know more keys than an
-        # older committed copy of the script: the X2 / 4B / Gemma keys were uncommitted).
-        assert set(module.RUNS) <= {r["keys"]["experiments_summary"] for r in shipped.runs
+        assert set(module.RUNS) == {r["keys"]["experiments_summary"] for r in shipped.runs
                                     if "experiments_summary" in r["keys"]}
+        # The first H2 attempt is not an arm: the registry excludes it.
+        assert shipped.classify(f"{ar.RESULT_ROOTS['homebench']}/"
+                                f"{module.EXTRA['H2p']}")[0] == "excluded"
 
     def test_simuhome_summary_keys_and_labels_agree(self, shipped):
         module = load_script("simuhome_summary")

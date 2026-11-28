@@ -21,7 +21,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
-from .config import HOMEBENCH, SIMUHOME
+from tests.simuhome.bench import arm_registry
+
 from .jsonio import dig
 
 UNKNOWN = "unknown"
@@ -30,19 +31,16 @@ IRI_TRIE = "iri_trie"
 GENRE = "genre"
 XGRAMMAR = "xgrammar"
 
-SUITE_CODE = {HOMEBENCH: "HB", SIMUHOME: "SH"}
-METHOD_LABEL = {FREE: "FREE", IRI_TRIE: "TRIE", GENRE: "GENRE", XGRAMMAR: "XGR"}
+# The suite codes, the method labels and the run.json decoding axis are the arm registry's: one
+# table says what family a run is, for the registry, the report scripts and this viewer.
+SUITE_CODE = arm_registry.SUITE_CODE
+METHOD_LABEL = arm_registry.METHOD_LABEL
 
-# run.json's decoding axis value -> (option, version). The axis value is the version authority
+# run.json's decoding axis value -> (option, version), without ``free`` (which has no version: it
+# is told apart from an unknown value in `run_decoding`). The axis value is the version authority
 # at run level, since trie v1 and v2 write the same ``option`` in the record.
 RUN_DECODING_AXIS: Dict[str, Tuple[str, int]] = {
-    "iri_trie": (IRI_TRIE, 1),
-    "iri_trie_v2": (IRI_TRIE, 2),
-    "genre": (GENRE, 1),
-    "genre_v2": (GENRE, 2),
-    "xgrammar": (XGRAMMAR, 2),
-    "xgrammar_v2": (XGRAMMAR, 2),
-}
+    axis: method for axis, method in arm_registry.DECODING_METHODS.items() if axis != FREE}
 
 
 def method_of_decoding(decoding: Any) -> Tuple[str, int]:

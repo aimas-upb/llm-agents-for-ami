@@ -43,9 +43,10 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from . import homebench_metrics as hbm
+from . import metric_library as ml
 from . import run_config
 
-STEPS = ("segmentation", "structuring", "state_read", "planning", "planning.achievement",
+STEPS =("segmentation", "structuring", "state_read", "planning", "planning.achievement",
          "planning.dependency", "profiling", "guarding", "execution", "response")
 
 
@@ -55,9 +56,9 @@ def type_key(query_type: str) -> list:
     return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", query_type)]
 
 
-def _p95(values: List[float]) -> float:
-    ordered = sorted(values)
-    return ordered[min(len(ordered) - 1, int(round(0.95 * (len(ordered) - 1))))]
+# The harness's p95 rule (`round(0.95 * (n - 1))`), kept under its old name because `stats.py`
+# imports it from here; its single definition is in the metric library.
+_p95 = ml.p95_harness_rule
 
 
 def load(root: Path, variants: Optional[Iterable[str]]) -> Dict[str, List[Dict[str, Any]]]:
@@ -122,13 +123,12 @@ def rates(data) -> List[Dict[str, Any]]:
             groups.setdefault((record["query_type"], record["case"]), []).append(item)
         for (qt, case), group in sorted(groups.items(),
                                         key=lambda kv: (type_key(kv[0][0]), kv[0][1])):
-            scores = [(i["evaluation"] or {}).get("score") for i in group]
-            evaluated = [s for s in scores if s is not None and s >= 0]
-            row = {"variant": variant, "type": qt, "case": case, "n": len(group),
-                   "evaluated": len(evaluated), "correct": sum(evaluated),
-                   "infra": sum(1 for s in scores if s == -1),
-                   "unscored": sum(1 for s in scores if s is None),
-                   "rate": round(sum(evaluated) / len(evaluated), 3) if evaluated else None}
+            # The pass rule is the library's: scored = 0 / 1, -1 counted as infrastructure.
+            outcome = ml.pass_rate([(i["evaluation"] or {}).get("score") for i in group])
+            row = {"variant": variant, "type": qt, "case": case, "n": outcome.n,
+                   "evaluated": outcome.scored, "correct": outcome.passed,
+                   "infra": outcome.infra, "unscored": outcome.unscored,
+                   "rate": round(outcome.rate, 3) if outcome.rate is not None else None}
             # HomeBench: the rate with the one extra reading of a label (`rate` is the
             # benchmark's own reading), over the same evaluated episodes.
             if any("score_extra" in (i["evaluation"] or {}) for i in group):
@@ -175,19 +175,18 @@ def official(data) -> List[Dict[str, Any]]:
         if not blocks:
             continue
         # 2. The official numbers per bucket, from the stored token counts.
-        scores = hbm.by_bucket({**e["homebench"]} for e in blocks)
+        scores = ml.official_scores(e["homebench"] for e in blocks)
         for bucket, result in scores.items():
             # 3. The rates of the same episodes under the two readings of a label.
             members = [e for e in blocks if bucket in (hbm.ALL, e["homebench"]["bucket"])]
-            scored = [e for e in members if e.get("score") in (0, 1)]
-            extra = [e.get("score_extra", e["score"]) for e in scored]
+            outcome = ml.pass_rate([e.get("score") for e in members])
+            extra = ml.pass_rate_extra(members)
             rows.append({"variant": variant, "bucket": bucket, "n": result["n"],
                          "em": _round(result["em"]), "precision": _round(result["precision"]),
                          "recall": _round(result["recall"]), "f1": _round(result["f1"]),
-                         "scored": len(scored),
-                         "rate": round(sum(e["score"] for e in scored) / len(scored), 3)
-                         if scored else None,
-                         "rate_extra": round(sum(extra) / len(extra), 3) if extra else None})
+                         "scored": outcome.scored,
+                         "rate": round(outcome.rate, 3) if outcome.rate is not None else None,
+                         "rate_extra": round(extra, 3) if extra is not None else None})
     return rows
 
 
