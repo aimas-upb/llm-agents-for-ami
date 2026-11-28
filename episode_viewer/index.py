@@ -9,6 +9,11 @@ Two read-only views over the result folders:
 * ``list_episodes``: the episodes of one run with their outcome, score and error type (from
   ``<episode>.eval.json``) and the filters a frontend needs.
 
+A row's ``headline`` is read from the built dataset's ``runs_<suite>`` table (``dataset_store``),
+the same cell the Metrics endpoints serve, so the index and the Metrics tab cannot disagree. A run
+the dataset does not hold (partial, capture re-run, copy) or a dataset that is not built gives
+``headline: null`` and a ``headline_note`` saying why; ``stats/summary.json`` is no longer read.
+
 Example: ``fep.trie-v2-m1`` (400 records, 400 evals, ``decoding: iri_trie_v2``) is
 ``structured`` with family ``HB-TRIE2``; ``homebench.ecai.M5`` (a ``run.json`` and nothing
 else) is ``raw`` with reason "no episode records"; ``fep.genre-v2-partial`` (66 records, no
@@ -27,6 +32,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .config import SUITES, ViewerConfig
+from .dataset_store import dataset_headline
 from .families import is_repair_run, run_family
 from .jsonio import as_dict, as_list, dig, read_json
 
@@ -100,19 +106,6 @@ def trace_names(run_dir: Path) -> List[str]:
 
 # -- the experiment index -----------------------------------------------------------
 
-def _headline(summary_rows: Any) -> Optional[Dict[str, Any]]:
-    """The run's headline from ``stats/summary.json``: its ``all`` / ``all`` row (every type,
-    every case), as ``{n, n_scored, success_rate}``. The file also holds one row per type and
-    case, which overlap, so they are never summed. None when the row is missing (partial runs
-    have no stats)."""
-    for row in as_list(summary_rows):
-        row = as_dict(row)
-        if row.get("type") == "all" and row.get("case") == "all":
-            return {"n": row.get("n"), "n_scored": row.get("n_scored"),
-                    "success_rate": row.get("success_rate")}
-    return None
-
-
 def _mode(run_json: Any, family: str, records: int, evals: int) -> Tuple[str, Optional[str]]:
     """``(mode, reason)``: ``structured`` when the run can be shown as step views, else
     ``raw`` with the first reason that rules it out.
@@ -149,7 +142,7 @@ def summarize_run(config: ViewerConfig, suite: str, run_dir: Path) -> Dict[str, 
         rerun_of = name[len("rerun."):]
     # 3. Whether it opens structured or with the fallback.
     mode, reason = _mode(run_json, family, len(records), len(evals))
-    summary, _ = read_json(run_dir / STATS_DIR / SUMMARY_FILE)
+    headline, headline_note = dataset_headline(config, suite, name)
     listed = as_list(as_dict(run_json).get("episodes"))
     return {
         "suite": suite,
@@ -170,7 +163,8 @@ def summarize_run(config: ViewerConfig, suite: str, run_dir: Path) -> Dict[str, 
         "counts": {"listed": len(listed), "records": len(records), "evals": len(evals),
                    "traces": len(traces)},
         "has_stats": (run_dir / STATS_DIR / SUMMARY_FILE).is_file(),
-        "headline": _headline(summary),
+        "headline": headline,
+        "headline_note": headline_note,
     }
 
 
@@ -181,7 +175,7 @@ def list_experiments(config: ViewerConfig, suite: Optional[str] = None,
     Each row carries the run's ``family``, ``mode`` (``structured`` / ``raw`` and
     ``raw_reason``), ``rerun_of`` (for ``rerun.``-prefixed folders), ``duplicate_of`` (for the
     known byte copies), the structuring model, the file ``counts`` and a ``headline`` from
-    ``stats/``. Rows are sorted by suite and run name. With ``include_duplicates`` False the
+    the dataset (see the module docstring). Rows are sorted by suite and run name. With ``include_duplicates`` False the
     known copies are left out.
     """
     rows: List[Dict[str, Any]] = []
@@ -204,8 +198,8 @@ def list_experiments(config: ViewerConfig, suite: Optional[str] = None,
 
 
 def experiment_detail(config: ViewerConfig, suite: str, run: str) -> Optional[Dict[str, Any]]:
-    """The index row of one run plus its ``run.json`` (without the long ``episodes`` list)
-    and the rows of ``stats/summary.json``. None when the run does not exist."""
+    """The index row of one run plus its ``run.json`` (without the long ``episodes`` list).
+    None when the run does not exist."""
     run_dir = resolve_run_dir(config, suite, run)
     if run_dir is None:
         return None
@@ -213,8 +207,6 @@ def experiment_detail(config: ViewerConfig, suite: str, run: str) -> Optional[Di
     run_json, _ = read_json(run_dir / RUN_FILE)
     detail["run_json"] = ({k: v for k, v in run_json.items() if k != "episodes"}
                           if isinstance(run_json, dict) else None)
-    summary, _ = read_json(run_dir / STATS_DIR / SUMMARY_FILE)
-    detail["summary_rows"] = as_list(summary)
     return detail
 
 

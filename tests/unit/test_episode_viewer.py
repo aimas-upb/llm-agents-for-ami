@@ -229,11 +229,13 @@ def write_run(root, name, run_json, episodes=None, summary=None):
 
 
 def cfg_for(tmp_path, benchmark_homebench=None, benchmark_simuhome=None):
-    """A config reading `tmp_path/hb` and `tmp_path/sh` (and the benchmarks given)."""
+    """A config reading `tmp_path/hb` and `tmp_path/sh` (and the benchmarks given). Its dataset
+    folder is `tmp_path/no-dataset` (never built here), so no test reads the repo's own dataset."""
     return ViewerConfig(
         run_roots={HOMEBENCH: [tmp_path / "hb"], SIMUHOME: [tmp_path / "sh"]},
         benchmarks={HOMEBENCH: benchmark_homebench or tmp_path / "no-hb-benchmark",
-                    SIMUHOME: benchmark_simuhome or tmp_path / "no-sh-benchmark"})
+                    SIMUHOME: benchmark_simuhome or tmp_path / "no-sh-benchmark"},
+        dataset=tmp_path / "no-dataset")
 
 
 def write_simuhome_benchmark(tmp_path, episode=EPISODE):
@@ -379,13 +381,16 @@ class TestIndex:
         row = list_experiments(cfg_for(tmp_path), HOMEBENCH)[0]
         assert row["counts"] == {"listed": 4, "records": 1, "evals": 1, "traces": 1}
 
-    def test_the_headline_is_the_all_all_row_and_never_a_sum(self, tmp_path):
-        rows = [{"type": "hb1", "case": "feasible", "n": 5, "n_scored": 5, "success_rate": 0.2},
-                {"type": "all", "case": "all", "n": 10, "n_scored": 9, "success_rate": 0.5}]
+    def test_the_headline_is_read_from_the_dataset_never_from_stats(self, tmp_path):
+        """With no built dataset the row has no headline and says why, even when the run has a
+        ``stats/summary.json`` (the index no longer reads it); the dataset case, with the numbers
+        equal to the Metrics endpoints', is in ``test_metrics_endpoints``."""
+        rows = [{"type": "all", "case": "all", "n": 10, "n_scored": 9, "success_rate": 0.5}]
         write_run(tmp_path / "hb", "r", make_run_json("r", "free"),
                   {EPISODE: (make_record(), make_eval())}, summary=rows)
-        assert list_experiments(cfg_for(tmp_path))[0]["headline"] == {
-            "n": 10, "n_scored": 9, "success_rate": 0.5}
+        row = list_experiments(cfg_for(tmp_path))[0]
+        assert row["headline"] is None and row["has_stats"] is True
+        assert "dataset is not built" in row["headline_note"]
 
     def test_copies_and_reruns_are_marked_and_copies_can_be_hidden(self, tmp_path):
         for name in ("fep.trie-v1", "fep400.pv-trie", "rerun.fep.trie-v1"):
@@ -950,9 +955,11 @@ class TestServer:
 
     def test_only_get_routes_exist(self, client):
         c, _ = client
-        methods = {m for route in c.app.routes if route.path.startswith("/api/")
-                   for m in getattr(route, "methods", set())}
-        assert methods == {"GET"}
+        # (read through the OpenAPI schema: an included router, the Metrics one, is not a flat
+        # list of routes)
+        methods = {m for path, item in c.app.openapi()["paths"].items() if path.startswith("/api/")
+                   for m in item}
+        assert methods == {"get"}
         for call in (c.post, c.put, c.delete, c.patch):
             assert call(f"/api/experiments/homebench/run1/episodes/{EPISODE}").status_code == 405
 

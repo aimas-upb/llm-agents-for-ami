@@ -2,8 +2,8 @@
 
 Read-only local FastAPI backend in `episode_viewer/` (next to `demo_viewer/`, which is not
 touched). It reads the harness's result folders and serves an experiment index, episode lists,
-and per-episode **step views** for a frontend. It never re-runs an episode, never launches an
-experiment, and writes nothing: every route is a GET (a POST/PUT/DELETE/PATCH gets 405), and a
+and per-episode **step views** for a frontend, and (section 8) the Metrics tab's data from the built
+experiment dataset. It never re-runs an episode, never launches an experiment, and writes nothing: every route is a GET (a POST/PUT/DELETE/PATCH gets 405), and a
 test snapshots the results tree before and after calling every endpoint.
 
 Idea artifact: 35382098-42d2-4923-beff-c8ef9f65fc10 (dossier jq74c55f). Inputs it follows:
@@ -39,6 +39,7 @@ re-runs) and `tests/simuhome/bench/results/` (run roots), and `tests/homebench/e
 | `EPISODE_VIEWER_SIMUHOME_BENCHMARK` | folder of one JSON per episode |
 | `EPISODE_VIEWER_HOMEBENCH_GRAPHS` | dump cache of rebuilt HomeBench homes (section 6.1) |
 | `EPISODE_VIEWER_SIMUHOME_GRAPHS` | dump cache of rebuilt SimuHome homes (section 6.1) |
+| `EPISODE_VIEWER_DATASET` | the built experiment dataset (`manifest.json`, `glossary.json`, `tables/`); default `tests/results/dataset` (section 8) |
 
 `GET /api/health` shows the folders in use and whether they exist. Capture folders outside the
 default roots are shown by adding them to `EPISODE_VIEWER_HOMEBENCH_RESULTS` (setting it replaces
@@ -54,8 +55,8 @@ name cannot leave its root: anything else is a 404.
 | method and path | returns |
 |---|---|
 | `GET /api/health` | `{status, read_only, suites, run_roots[], benchmarks{}}` |
-| `GET /api/experiments?suite=&include_duplicates=` | `{items: [RunRow]}` |
-| `GET /api/experiments/{suite}/{run}` | RunRow + `run_json` (without `episodes`) + `summary_rows` |
+| `GET /api/experiments?suite=&include_duplicates=` | `{dataset: {built, path, message, ...}, items: [RunRow]}` (`dataset` says whether the headlines' source is built) |
+| `GET /api/experiments/{suite}/{run}` | RunRow + `run_json` (without `episodes`) |
 | `GET /api/experiments/{suite}/{run}/episodes?...` | `{total, offset, limit, facets, items: [EpisodeRow]}` |
 | `GET /api/experiments/{suite}/{run}/episodes/{episode}` | **EpisodeView** (section 4) |
 | `GET .../episodes/{episode}/state?at=` | **StateView** (section 5) |
@@ -63,6 +64,7 @@ name cannot leave its root: anything else is a 404.
 | `GET .../episodes/{episode}/messages/{index}` | one pooled prompt message in full |
 | `GET .../episodes/{episode}/messages/{index}/parts` | the message's labelled parts (`{index, role, static_chars, dynamic_chars, root}`, 501 when the labeller cannot be imported) |
 | `GET .../episodes/{episode}/graph?mode=&parts=` | **GraphView** (section 6): the context, plan and pipeline graphs in one node / edge shape |
+| `GET /api/metrics/...` | the Metrics endpoints over the built dataset (section 8) |
 | `GET /` and `GET /static/*` | the frontend (`episode_viewer/static/`, see `frontend_readme.md`) |
 
 Errors: 404 (unknown suite, run, episode, message, snapshot tick, or a missing file for `raw`),
@@ -87,7 +89,8 @@ Built from `run.json`, `stats/summary.json` and a count of the files actually on
   "settings": {"execution": "ticks", "context": "none", "environment": "on", "memory": "off"},
   "counts": {"listed": 400, "records": 400, "evals": 400, "traces": 0},
   "has_stats": true,
-  "headline": {"n": 400, "n_scored": 392, "success_rate": 0.763}   // the stats "all/all" row, or null
+  "headline": {"n": 400, "n_scored": 392, "success_rate": 0.763, "label": "G2", "source": "dataset"},  // or null
+  "headline_note": null            // why there is no headline (dataset not built, run not in the dataset)
 }
 ```
 
@@ -459,6 +462,9 @@ captured with capture off is byte-identical to before.
 
 ## 7. What it does not do
 
+- No metric is computed at request time: the Metrics endpoints (section 8) and the index headline read
+  cells of the built dataset (a rate, an interval, a McNemar p, a time) and never call the metric library.
+
 - No CORS (the frontend is served by the same app, so it needs none).
 - Prompt-part labels are a separate request, not part of the episode view: `.../messages/{index}/parts`
   runs `tests/homebench/prompt_parts.decompose_message` on one message (it imports `ami_agents.*`,
@@ -471,3 +477,163 @@ captured with capture off is byte-identical to before.
   not keep it); the trie v2 / GENRE / XGrammar blocks keep theirs.
 - Run folders are listed from the configured roots only; a name present in two roots resolves to
   the first.
+
+## 8. Metrics endpoints (`GET /api/metrics/...`, over the built dataset)
+
+Code: `metrics_routes.py` (routes), `metrics_views.py` (response builders), `dataset_store.py` (the
+read layer). They serve the Metrics tab from the offline dataset that `python -m
+episode_viewer.dataset_build` writes (`manifest.json`, `glossary.json`, `tables/*.csv`, see the
+slice 2 report). **The viewer computes no metric at request time**: every number is a cell of a
+table, filtered, joined by key, ordered or (for a pair seen from the other side) swapped; nothing
+imports the metric library, and a test makes every library function raise while the endpoints
+answer. No write endpoint exists (each path allows GET only, the others are 405, and a snapshot
+test shows no file changes).
+
+The dataset folder is `config.dataset`: default `tests/results/dataset`, override
+`EPISODE_VIEWER_DATASET`. A rebuild in place is picked up (the cache is keyed by the manifest's size
+and modification time). **When the dataset is not built** every route below answers `503` with
+`detail = {code: "dataset_not_built", message, path, build_command}` (the message names the folder and
+the build command); `GET /api/metrics/status` always answers 200 with `built: false` and the same
+message, and the run index (section 2.1) shows `headline: null` with a note.
+
+Runs are identified by their **label** (`M3`, `G2`, `X2`, `S-M3`), unique across suites, as in the
+manifest; the replay's folder name is in `folder` and in every drill-down's `replay` URL.
+`runs=` parameters are comma-separated labels; without `runs`, `suite` selects all its runs.
+
+Errors are `{detail: {code, message, ...}}`: `404 unknown_run` (lists `known` labels), `404 unknown_suite`,
+`422 suite_required`, `422 cross_suite_refused`, `422 unknown_filter | unknown_dimension |
+unknown_facet | unknown_cost | unknown_verdict | unknown_direction | value_required`, `422
+homebench_only`, `422 baseline_partial`, `503 dataset_not_built`.
+
+### 8.1 The rules every comparison endpoint follows
+
+- **Never across suites.** A selection that spans HomeBench and SimuHome, or names a run of another
+  suite than `suite`, is `422 cross_suite_refused` (every endpoint that takes `runs`, `baseline` or
+  `suite`). There is no table or response that averages both.
+- **Flagged runs.** A run is flagged `partial` (fewer records than the registry expects, or records
+  without evals) and/or `different_episode_set` (it has episodes another run of the suite lacks; the
+  manifest's `differs_from_suite_common_set`). Each flag is `{code, reason}`. The aggregating views
+  (side by side, grouped, heatmap, stage/code, cost vs success, stage cost, decoding) leave flagged
+  runs out **by default** and list them under `excluded: [{run, reasons, hint}]`;
+  `include_flagged=true` keeps them, with their `flags`. The paired view compares on the pair's
+  common episodes anyway, so it keeps a different-set run (flagged; `n_common` shows the overlap) and
+  leaves out only a partial one; a partial baseline is `422 baseline_partial` unless `include_flagged`.
+  Because the common set is the intersection over the whole suite, one run with fewer episodes makes
+  the others flagged `different_episode_set` (the real SimuHome dataset: S-G2 has 598 episodes, so the
+  three other runs are flagged and a default SimuHome side by side shows only S-G2).
+- **Every proportion carries n and a 95% Wilson interval** where the dataset has one (`ci_low`,
+  `ci_high`, `n`); F1 and the means have none (the glossary says so).
+- **The do-nothing floor** (D40) is metadata: `floor: {suite, values: {feasible, mixed, infeasible},
+  source, draw_on}` plus `floor_use: "headline charts only"`; `null` for SimuHome.
+- **The error taxonomy is HomeBench only** and flagged `homebench_only: true`.
+
+### 8.2 Endpoints
+
+| path | params | returns |
+|---|---|---|
+| `GET /api/metrics/status` | | `{built, path, message, build_command}` or, when built, `{built, path, dataset_version, built_at, commit, dirty, runs, suites, partial_runs}` |
+| `GET /api/metrics/runs` | `suite`, `eligible` (true: no flag; false: only flagged), any dimension as a parameter (`decoding`, `context`, `prompt`, `constraint`, `repair`, `query_context`, `environment`, `memory`, `execution`, `structuring_serving`, `hardware`, `family`, `model.<step>`), comma-separated values | **Catalog**: `{dataset_version, total, of, filter_keys, facets, floor, items: [CatalogItem]}`; an unknown parameter is 422. A CatalogItem is `{run, label, suite, family, description, folder, flags, eligible, dimensions, completeness, headline: {metric id: {value, ci_low, ci_high, n}}, note}`; headline ids: HomeBench `pass_rate pass_rate_extra official_em official_f1 part_rate`, SimuHome `pass_rate goal_rate check_rate_mean` |
+| `GET /api/metrics/runs/{suite}/{run}` | | **RunView** (8.3) |
+| `GET /api/metrics/compare/side-by-side` | `suite`, `runs`, `include_flagged` | `{mode: "side_by_side", suite, metric_order: [{id, name, family, unit, direction}], rows: [{run, suite, family, description, flags, dimensions, completeness, metrics: {id: {value, ci_low, ci_high, n}}}], excluded, floor, floor_use}` |
+| `GET /api/metrics/compare/paired` | `baseline` (required), `runs`, `suite`, `include_flagged`, `episodes` (false: no flipped ids, `flipped_episodes` null; the ids of a baseline against all 19 other HomeBench runs are 1.2 MB, `/drilldown/pair` serves them per cell) | **Paired** (8.4) |
+| `GET /api/metrics/compare/grouped` | `dimension` (required), `suite`, `runs`, `baseline_value`, `include_flagged` | **Grouped** (8.5) |
+| `GET /api/metrics/heatmap` | `suite`, `facet`, `runs`, `include_flagged` | `{suite, facet, facets, columns, rows: [{run, flags, cells: {value: {n, scored, passed, infra, unscored, rate, ci_low, ci_high}}}], excluded, drilldown}`; facets: HomeBench `case bucket bucket_group hb_type n_parts home`, SimuHome `case query_type query_type_case` (default `bucket` / `query_type`) |
+| `GET /api/metrics/funnel/{suite}/{run}` | | HomeBench: `{homebench_only: true, funnel: [{step, parts, pct}], blame}` (the error report); SimuHome: `{funnel: [{key, value}], error_types: {section: [{key, value}]}, taxonomy: null, taxonomy_reason}` |
+| `GET /api/metrics/stage-codes` | `suite`, `runs`, `include_flagged` | `{homebench_only: true, runs: [{run, ..., stages: [{stage, failing_episodes, share_of_failing_episodes}], codes: [{stage, code, failing_parts, share_of_failing_parts, failing_episodes}], families}], excluded}`; SimuHome: `422 homebench_only` |
+| `GET /api/metrics/cost-vs-success` | `suite`, `cost` (`wall_mean_s` default, `wall_median_s`, `wall_p95_s`, `wall_hours`, `llm_calls_mean`, `tokens_in_mean`, `tokens_out_mean`, `structuring_call_mean_s`), `runs`, `include_flagged` | `{cost, cost_name, cost_unit, points: [{run, cost, pass_rate, ci_low, ci_high, scored, pareto}], pareto_front: [run by cost], excluded, floor, floor_use}` (Pareto: no other point has cost <= and pass rate >= with one strictly better) |
+| `GET /api/metrics/stage-cost` | `suite`, `runs`, `include_flagged` | `{stages, rows: [{run, stage_seconds: {segmentation, structuring, planning, execution, other}, wall_mean_s, structuring_call_mean_s, llm_calls_mean, tokens: {in_mean, out_mean, structuring_in_mean, structuring_out_mean}}], tokens_by_stage: {available: ["structuring"], note}}` (other stages' tokens are per-episode columns, not aggregated in the dataset) |
+| `GET /api/metrics/decoding` | `suite`, `runs`, `include_flagged` | `{methods: [{decoding, runs: [{run, applies, sections: {name: [{key, value}]}}]}]}`; `applies: false` for a free run (its zeros are not a measurement) |
+| `GET /api/metrics/glossary` | `family`, `suite` (`homebench`/`simuhome`; `both` entries always match), `q` (text in id, name, definition) | `{schema, families: [{id, title, count}], floor, total, metrics: [GlossaryEntry]}` in the D40 family order |
+| `GET /api/metrics/glossary/{metric_id}` | | one entry: `{id, name, family, suites, definition, formula, unit, direction, caps_inflates, floor}`; 404 `unknown_metric` |
+| `GET /api/metrics/drilldown` | `run` (required), `suite`, `facet`+`value` (a heatmap cell), `verdict` (`pass fail infra unscored`), `error_type`, `stage`, `code` (HomeBench) | `{run, suite, replay_run, filters, total, truncated, episodes: [{episode, verdict, score, case, query_type, bucket, error_type, primary_stage, primary_code, in_common_set, replay}]}`; `replay` = `/api/experiments/{suite}/{folder}/episodes/{episode}` (opens in the existing viewer) |
+| `GET /api/metrics/drilldown/pair` | `baseline`, `run` (required), `direction` (`gained`/`lost`), `facet`+`value` (a flips cell: `case bucket hb_type query_type error_type primary_stage primary_code`) | `{baseline, run, suite, filters, total, episodes: [{episode, direction, case, bucket, hb_type, error_type, primary_code, failing_run, replay: {baseline, run}}]}` |
+
+A drill-down always has as many episodes as the cell it came from counts (`n` of a heatmap cell, `passed`
+with `verdict=pass`, `infra` with `verdict=infra`, a flips cell's gained / lost); tests check this for
+every cell of the fixture and of the real dataset.
+
+### 8.3 RunView (`GET /api/metrics/runs/{suite}/{run}`)
+
+```json
+{"run": "G2", "suite": "homebench", "family": "HB-TRIE2", "description": "...", "folder": "tests/...",
+ "dimensions": {"decoding": "iri_trie_v2", "context": "text", "hardware": "fep", "model.structuring": "...", ...},
+ "completeness": {"expected": 400, "present": 400, "scored": 393, "passed": 172, "infra": 7, "unscored": 0,
+                  "complete": true, "partial": false, "flags": [], "only_in_run": [], "never_ran": [],
+                  "differs_from_suite_common_set": false},
+ "flags": [], "note": null,
+ "floor": {"values": {"feasible": 0.107, "mixed": 0.023, "infeasible": 1.0}, "draw_on": "..."},
+ "floor_use": "headline charts only",
+ "panel_order": ["score", "official", "parts", "cost", "decoding", "errors"],
+ "panels": [Panel]}
+```
+
+Panels are always in the D40 order; a panel that does not apply to the suite is present with
+`applicable: false` and a `reason`. Every metric entry is `{id, name, family, value, unit, direction,
+ci_low, ci_high, n}` (glossary text by `id`).
+
+| panel | content |
+|---|---|
+| `score` | `metrics` (pass rate with Wilson interval and n = scored first; HomeBench `pass_rate_extra`; SimuHome goal rate, mean check rate, execution check, judge), `groups: {facet: [{value, n, scored, passed, infra, unscored, rate, ci_low, ci_high}]}`, `sections` (HomeBench `relative_requests`; SimuHome `goals:*`) |
+| `official` (HomeBench) | `readings: [{reading: "strict" or "guard_aware", available, reason?, buckets: [{bucket, n, em, em_ci_*, precision, precision_ci_*, recall, recall_ci_*, f1, tp, pred, gold}]}]`; the guard-aware reading is `available: false` (marked empty, never the strict numbers) while no eval has the D49 field |
+| `parts` (HomeBench) | `metrics` (parts total, part rate, feasible / infeasible part rates with intervals), `by_case: [{case, kind, parts_ok, parts_total, part_rate, part_ci_low, part_ci_high}]` |
+| `cost` | `metrics` (wall time mean / median / p95 / max / hours, seconds per stage, LLM calls, tokens), `sections` (HomeBench `efficiency`) |
+| `decoding` | `applies`, `sections` (decoder interventions, abstentions, tokens, null slots, omitted keys, GENRE phases and server log; SimuHome structuring calls, slots, how) |
+| `errors` | `homebench_only: true`, `taxonomy: {stages, codes, families}` (HomeBench) or `taxonomy: null` with `taxonomy_reason` (SimuHome); SimuHome keeps `sections` (`funnel_feasible`, `error_types:*`, `planner_reasons`); `funnel` = the URL of the funnel endpoint |
+
+### 8.4 Paired (mode b)
+
+`{mode: "paired", suite, baseline: {run, flags, ...}, reading, comparisons: [{run, flags, pair, flips,
+flipped_episodes}], excluded, note}`. `reading`: gained = failed in the baseline and passed in the run, lost
+= the reverse, on the episodes both scored.
+
+`pair`: `{baseline, run, n_common, n_common_present, gained, lost, both, neither, baseline_pass, run_pass,
+baseline_rate, run_rate, delta (run minus baseline, on the common episodes), mcnemar_p, mcnemar_text,
+differing_dimensions: [..], different_sets, only_in_baseline, only_in_run, partial_baseline, partial_run,
+stored_as: {run_a, run_b, swapped}}`. The dataset stores each pair once in registry order; `swapped: true`
+means the baseline was the stored B, so gained and lost, the two pass counts and rates trade places and
+`delta` changes sign (McNemar's p is symmetric). Nothing is recomputed. `note` says the p-values are exact
+and uncorrected over all the pairs of the suite.
+
+`flips`: `{case | bucket | hb_type | query_type | error_type | primary_stage | primary_code: [{value, gained,
+lost}]}` sorted by size; `error_type`, stage and code are those of the **failing side** (the baseline's for a
+gained episode, the run's for a lost one). `flipped_episodes`: `{gained: [Flip], lost: [Flip]}`, a Flip being
+`{episode, direction, case, bucket, hb_type, error_type, primary_code, failing_run, replay: {baseline, run}}`.
+
+### 8.5 Grouped by one dimension (mode c)
+
+`dimension` is a registry dimension: `decoding context prompt constraint repair query_context environment
+memory execution serving hardware` or a model group named by the stored pairs
+(`models.structuring+profiling`, `models.planning+response`, `models.segmentation`, `models.guarding`);
+anything else is `422 unknown_dimension` with the allowed names. `baseline_value` is the control level
+(default: the first of `free none off text full` present, else the first alphabetically; the response says
+which in `baseline_value_source`).
+
+```json
+{"mode": "grouped", "suite": "homebench", "dimension": "decoding", "levels": ["free", "iri_trie_v2"],
+ "baseline_value": "free", "baseline_value_source": "default",
+ "dots": [{"run": "...", "value": "...", "pass_rate": 0.67, "ci_low": 0.2, "ci_high": 0.9, "scored": 3,
+           "passed": 2, "flags": [], "dimensions": {...}, "pooled": true}],
+ "pooled_effect": PooledEffect | null, "refusal": {code, reason, ...} | null,
+ "unpooled_runs": [{"run": "...", "value": "...", "reason": "...", "compared_with": [{control, differing_dimensions}]}],
+ "excluded": [], "floor": {...}, "floor_use": "headline charts only"}
+```
+
+Every kept run is a dot. The **pooled effect** is assembled only from stored pairs whose
+`differing_dimensions` is exactly `[dimension]` (a control run at `baseline_value` and an arm run at another
+value, e.g. trie minus free for each model), then summarised as the mean of the per-pair deltas, never as an
+average of rates of different arms:
+
+```json
+{"dimension": "decoding", "baseline_value": "free", "reading": "...", "n_pairs": 2,
+ "pairs": [{"control": "ctl-A", "arm": "trie-A", "arm_value": "iri_trie_v2", "n_common": 3, "gained": 1,
+            "lost": 0, "control_rate": 0.67, "arm_rate": 1.0, "delta": 0.33, "mcnemar_p": 1.0, "mcnemar_text": "1.000"}],
+ "sums": {"n_common": 6, "gained": 2, "lost": 1}, "mean_delta": 0.1667,
+ "pooled_p": null, "pooled_p_note": "not stored in the dataset ..."}
+```
+
+`pooled_p` is null on purpose: the build stores per-pair p-values only, and the pairs reuse the same
+episodes. A run that cannot be paired with any control along this dimension alone is listed in
+`unpooled_runs` with the dimensions it differs in. When **no** pair qualifies the effect is refused:
+`pooled_effect: null` and `refusal` = `{code, reason, ...}` with `code` one of `mixed_dimensions` (the runs
+also differ in `other_dimensions_varying`; `pairs_checked`), `single_level` (every run has the same value) or
+`no_baseline_run` (no run at `baseline_value`); the dots are still returned.

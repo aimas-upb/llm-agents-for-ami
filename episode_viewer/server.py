@@ -5,7 +5,8 @@ Read-only local backend of the Episode Replay Viewer.
 
 It serves the experiment index, the episode lists, and the per-episode step views built from
 the harness's result folders (``run.json``, ``<episode>.json``, ``<episode>.eval.json``,
-``stats/``, ``_trace/<episode>.trace.json``). Every route is a GET; nothing here writes a file,
+``stats/``, ``_trace/<episode>.trace.json``) and, for the Metrics tab, from the built dataset
+(``/api/metrics/...``, see ``metrics_routes.py``). Every route is a GET; nothing here writes a file,
 re-runs an episode or launches an experiment. The endpoints and the step-view schema are in
 ``episode_viewer/backend_api.md``.
 
@@ -36,12 +37,14 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import SUITES, ViewerConfig
+from .dataset_store import dataset_status
 from .index import (EVAL_SUFFIX, RUN_FILE, TRACE_DIR, TRACE_SUFFIX, experiment_detail,
                     list_episodes, list_experiments, resolve_run_dir,
                     summarize_run)
 from .graph_view import MODES, PARTS, GraphViews
 from .jsonio import as_dict, read_json
 from .loader import EpisodeBundle, load_bundle, resolve_message
+from .metrics_routes import make_router
 from .parts import PartsUnavailable, message_parts
 from .state import diff_states, snapshot_ticks, state_at, state_tree
 from .stepviews import build_episode_view
@@ -84,6 +87,7 @@ def create_app(config: Optional[ViewerConfig] = None) -> FastAPI:
     config = config or ViewerConfig.from_env()
     app = FastAPI(title="Episode Replay Viewer (read-only)", version="1")
     graph_views = GraphViews(config)
+    app.include_router(make_router(config))
 
     # -- health and index ----------------------------------------------------------
 
@@ -102,10 +106,12 @@ def create_app(config: Optional[ViewerConfig] = None) -> FastAPI:
     @app.get("/api/experiments")
     def experiments(suite: Optional[str] = None,
                     include_duplicates: bool = True) -> Dict[str, Any]:
-        """The experiment index: one row per run folder, both suites unless ``suite`` is set."""
+        """The experiment index: one row per run folder, both suites unless ``suite`` is set.
+        ``dataset`` says whether the headlines' source (the built dataset) is there."""
         if suite is not None and suite not in SUITES:
             raise HTTPException(404, f"unknown suite {suite!r}; expected one of {list(SUITES)}")
-        return {"items": list_experiments(config, suite, include_duplicates)}
+        return {"dataset": dataset_status(config),
+                "items": list_experiments(config, suite, include_duplicates)}
 
     @app.get("/api/experiments/{suite}/{run}")
     def experiment(suite: str, run: str) -> Dict[str, Any]:
