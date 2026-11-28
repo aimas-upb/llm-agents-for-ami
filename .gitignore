@@ -273,6 +273,8 @@ tests/homebench/ecai400/
 tests/homebench/results/
 # SimuHome bench records and statistics (run.py / harness.py write here; 600 episodes per run, ~420 MB)
 tests/simuhome/bench/results/
+# Derived dataset (episode_viewer.dataset_build): manifest, glossary and tidy tables are generated, never committed
+tests/results/dataset/
 # Golden capture of the metric scripts' outputs (tests/golden/capture.py): the full copy is
 # derived per-episode data; tests/golden/manifest.json (hashes) and tests/golden/text/ are committed
 tests/golden/data/

@@ -10,6 +10,7 @@ can be overridden by an environment variable:
     EPISODE_VIEWER_SIMUHOME_BENCHMARK  the SimuHome benchmark (one JSON per episode)
     EPISODE_VIEWER_HOMEBENCH_GRAPHS    the dump cache of rebuilt HomeBench homes (``graph_dump``)
     EPISODE_VIEWER_SIMUHOME_GRAPHS     the dump cache of rebuilt SimuHome homes (``graph_dump``)
+    EPISODE_VIEWER_DATASET             the derived dataset (``dataset_build``: manifest, tables, glossary)
 
 A *run root* is a folder whose sub-folders are runs (``fep.trie-v2``, ``rerun.homebench...``).
 The viewer only ever reads below these roots and below the two benchmark folders.
@@ -44,6 +45,11 @@ DEFAULT_HOMEBENCH_GRAPHS = (PROJECT_ROOT / "tests" / "homebench" / "results" / "
                             / DEFAULT_HOMEBENCH_BENCHMARK.name)
 DEFAULT_SIMUHOME_GRAPHS = PROJECT_ROOT / "tests" / "simuhome" / "results" / "graphs"
 
+# The derived dataset (``episode_viewer.dataset_build``): manifest.json, the metric glossary and the
+# tidy tables. Outside both run roots, so no script that globs a results folder ever reads it, and
+# ignored by git (``.gitignore``): the generated tables are never committed.
+DEFAULT_DATASET = PROJECT_ROOT / "tests" / "results" / "dataset"
+
 # Folders that are byte copies of another run (record-shape scan, 2026-11-25): the index
 # marks them so a frontend can hide them. Keyed by the copy's name, valued by the original.
 KNOWN_COPIES: Dict[str, str] = {
@@ -69,6 +75,7 @@ class ViewerConfig:
     benchmarks: Dict[str, Path] = field(default_factory=dict)
     graph_caches: Dict[str, Path] = field(default_factory=dict)
     known_copies: Dict[str, str] = field(default_factory=lambda: dict(KNOWN_COPIES))
+    dataset: Path = DEFAULT_DATASET
 
     @classmethod
     def from_env(cls) -> "ViewerConfig":
@@ -91,7 +98,8 @@ class ViewerConfig:
                                                DEFAULT_HOMEBENCH_GRAPHS)),
                 SIMUHOME: Path(os.environ.get("EPISODE_VIEWER_SIMUHOME_GRAPHS",
                                               DEFAULT_SIMUHOME_GRAPHS)),
-            })
+            },
+            dataset=Path(os.environ.get("EPISODE_VIEWER_DATASET", DEFAULT_DATASET)))
 
     def roots(self, suite: str) -> List[Path]:
         """The run roots of ``suite`` (empty for an unknown suite)."""
