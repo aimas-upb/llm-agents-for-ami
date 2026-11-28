@@ -167,6 +167,7 @@ Setup, every command, the config formats, outputs, and how to add another benchm
 | [docs/project-structure.md](docs/project-structure.md) | Directory layout and extension points |
 | [docs/evaluation-simuhome.md](docs/evaluation-simuhome.md) | Running the evaluation suite on SimuHome, and on new benchmarks |
 | [docs/evaluation-homebench.md](docs/evaluation-homebench.md) | Running the same suite on HomeBench: setup, the three subset configs, the three metric families and their caveats |
+| [episode_viewer/README.md](episode_viewer/README.md) | The Episode Replay Viewer's dataset: how a reviewer fetches, verifies and opens it, and how the author cuts a new version |
 
 ---
 

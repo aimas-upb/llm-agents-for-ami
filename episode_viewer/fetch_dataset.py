@@ -24,8 +24,8 @@ The token is read from an environment variable only (never an argument, which wo
 process list and the shell history). It is never printed, logged or written to disk: every message
 that leaves this module goes through `Redactor`, an HTTP redirect to another host drops the
 Authorization header, and the ``gh`` shortcut gets the token in its environment, not on its command
-line. This module imports nothing from the repo, so it can be copied and run on its own; it runs on
-Python 3.8+ on Windows and Linux.
+line. This module imports nothing from the repo, so it can be copied and run on its own. It is
+written for Python 3.8+ on Windows and Linux (tests run on Windows, Python 3.12).
 """
 
 from __future__ import annotations
@@ -665,9 +665,11 @@ def commit_report(manifest: Mapping[str, Any], dest: Path) -> List[str]:
         lines.append("this checkout is on that commit")
     # 3. A dataset packaged from a dirty tree says so.
     if release.get("allow_dirty") or code.get("dirty"):
-        lines.append("WARNING: the dataset was built from a working tree with uncommitted changes "
-                     f"({release.get('dirty_paths') or 'see manifest.code'}); the commit alone does "
-                     "not identify the code")
+        paths = list(release.get("dirty_paths") or [])
+        where = (", ".join(paths[:3]) + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
+                 if paths else "see manifest.code")
+        lines.append(f"WARNING: the dataset was built from a working tree with uncommitted changes "
+                     f"({where}); the commit alone does not identify the code")
     return lines
 
 

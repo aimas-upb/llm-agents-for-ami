@@ -374,9 +374,11 @@ def release_notes(manifest: Mapping[str, Any], release: Mapping[str, Any], tag: 
               "## Assets", "", "| asset | bytes | sha256 |", "|---|---|---|"]
     lines += [f"| `{n}` | {size} | `{sha}` |" for n, (sha, size) in assets.items()]
     lines += ["", "## Use", "",
-              "Read access to this private repo and a read-only token are needed (see the README of "
-              "the code repo). From a checkout of the code commit above:", "", "```",
-              f"set LLM_AGENTS_DATA_TOKEN=<read-only token>     (PowerShell: $env:LLM_AGENTS_DATA_TOKEN=...)",
+              "Read access to this private repo and a read-only token are needed; the steps (token, "
+              "prerequisites, starting the viewer) are in `episode_viewer/README.md` of the code repo. "
+              "From a checkout of the code commit above:", "", "```",
+              f"git checkout {code.get('commit')}",
+              "export LLM_AGENTS_DATA_TOKEN=<read-only token>     # PowerShell: $env:LLM_AGENTS_DATA_TOKEN=\"...\"",
               f"python -m episode_viewer.fetch_dataset --repo {target} --tag {tag}", "```", ""]
     return "\n".join(lines)
 
