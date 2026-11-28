@@ -183,7 +183,7 @@ Python: the `ami-agents` env's `python.exe` (3.12.15).
   slice touches and not for these three, which fail without any of my files:**
   * `test_namespaces :: test_no_module_spells_out_a_vocabulary_iri`: a `UnicodeDecodeError` reading `ami_agents/.../user_request.py`,
     `adjust_lux_on_events.py` and `tick_clock.py` with Windows' default cp1252 [measured: those three tracked files are not
-    cp1252-decodable]. Not a file of this slice.
+    cp1252-decodable; with `PYTHONUTF8=1` the test passes, 81 of 83 passed in the two modules, measured]. Not a file of this slice.
   * `test_homebench_data :: test_type_and_bucket_counts_match_the_plan` and `test_names_are_unique_stable_and_seeds_contiguous`:
     they count the gitignored benchmark data (the working tree has episodes the plan does not list). Neither test module refers to
     `episode_viewer`. That they also fail on a clean checkout is an inference from the 3a report, which measured only the first
