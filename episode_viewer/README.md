@@ -21,7 +21,7 @@ Everything runs on your machine, on `127.0.0.1`. Nothing is uploaded and no LLM 
 |---|---|
 | **Python 3.12** and **git** | 3.12 is the version the project is developed and tested with. The fetch script alone needs only the Python standard library. |
 | **A checkout of this repo**, at the commit named in the release notes | The viewer is code in this repo; the dataset only holds data. The commit is printed again by the fetch script. |
-| **Seven Python packages** (below) | To run the viewer. |
+| **Eight Python packages** (below) | To run the viewer. |
 | **The SimuHome benchmark folder**, `../SimuHome/data/benchmark` | See below. |
 | **A read-only GitHub token** | To download from the private data repo (section 2). |
 
@@ -29,17 +29,22 @@ Install the packages in a virtual environment (any environment will do; the proj
 `ami-agents`, see [docs/installation.md](../docs/installation.md)):
 
 ```bash
-python -m venv .venv
+python -m venv .venv                     # Linux / macOS: python3 -m venv .venv
 # Windows: .venv\Scripts\activate        Linux / macOS: source .venv/bin/activate
-pip install fastapi uvicorn rdflib pyyaml openai spade owlready2
+pip install fastapi uvicorn rdflib pyyaml openai spade owlready2 greenlet
 ```
 
+On Debian / Ubuntu `python -m venv` fails with "ensurepip is not available" until the system package is
+installed: `sudo apt install python3-venv` (`python3.12-venv` for a 3.12 interpreter).
+
 `fastapi` and `uvicorn` serve the viewer; `rdflib` and `pyyaml` read the graphs and the configs.
-`openai`, `spade` and `owlready2` are needed only because the code that builds the **context graph**
-imports them: the viewer makes no LLM call and opens no XMPP connection. Without those three the viewer
-still starts and everything works except the context graph, which says
-`could not be built: ModuleNotFoundError`. (If you prefer one install, the repo's `requirements.txt`
-contains all of these except `fastapi` and `uvicorn`.)
+`openai`, `spade`, `owlready2` and `greenlet` are needed only because the code that builds the **context
+graph** imports them: the viewer makes no LLM call and opens no XMPP connection. (`greenlet` is not pulled
+in by `spade` or by SQLAlchemy 2.1, which `spade` needs: without it `import spade` fails.) Without these
+four the viewer still starts and everything works except the context graph, which says
+`could not be built: ModuleNotFoundError` or `... requires that the Python 'greenlet' library is
+installed`. (If you prefer one install, the repo's `requirements.txt` contains all of these except
+`fastapi`, `uvicorn` and `greenlet`.)
 
 **Why the SimuHome clone.** Each SimuHome episode is a JSON file in SimuHome's own benchmark folder, and
 that file holds the home the episode started from. The viewer reads it for the Home tab (initial state
@@ -52,7 +57,9 @@ Put the clone **next to** this repo's folder (the viewer looks for `../SimuHome/
 git clone --depth 1 https://github.com/holi-lab/SimuHome.git ../SimuHome
 ```
 
-or keep it anywhere and set `EPISODE_VIEWER_SIMUHOME_BENCHMARK` to its `data/benchmark` folder. HomeBench's
+or keep it anywhere and set `EPISODE_VIEWER_SIMUHOME_BENCHMARK` to its `data/benchmark` folder. The clone was
+checked against the author's copy at SimuHome commit `83d28837` (2026-04-08), and the two benchmark folders
+were identical; if upstream ever changes `data/benchmark`, use that commit. HomeBench's
 benchmark (`tests/homebench/ecai400/`) is already in this repo, so there is nothing to clone for it.
 
 ### 2. A read-only token
@@ -78,7 +85,15 @@ read -rs LLM_AGENTS_DATA_TOKEN && export LLM_AGENTS_DATA_TOKEN
 
 ### 3. Fetch, verify, unpack
 
-From the repo root, on the commit named in the release notes (`git fetch && git checkout <commit>`):
+From the repo root, on the commit named in the release notes. The commit is on the branch
+`ami-hmas-semantic-fep`, not on the default branch, so a fresh clone needs the branch named:
+
+```bash
+git clone --branch ami-hmas-semantic-fep https://github.com/aimas-upb/llm-agents-for-ami.git
+cd llm-agents-for-ami && git checkout <commit>       # an existing checkout: git fetch && git checkout <commit>
+```
+
+Then:
 
 ```bash
 python -m episode_viewer.fetch_dataset --tag dataset-v1
@@ -116,11 +131,16 @@ python -m episode_viewer.server          # opens http://127.0.0.1:8770/ ; --no-b
 ```
 
 The experiment list shows the 24 runs of the dataset (20 HomeBench, 4 SimuHome), plus the five captured
-re-runs, which hold the full prompts and replies. At the time of writing the page has no Metrics tab yet:
-the metric tables (catalog, run panels, side-by-side, paired and grouped comparison, glossary) are served
-by the `/api/metrics/...` endpoints, which you can try at <http://127.0.0.1:8770/docs>
-(`/api/metrics/status` tells you which dataset version is loaded). What each panel means is in
-[frontend_readme.md](frontend_readme.md).
+re-runs, which hold the full prompts and replies. The top bar switches between **Replay** (one episode,
+step by step) and **Metrics** (<http://127.0.0.1:8770/#/metrics>): the run catalog, one run's panels, and
+three comparison modes (side by side, paired against a baseline, grouped by one dimension), with a
+glossary behind every "?" and a click on any cell listing its episodes. The same tables are served by the
+`/api/metrics/...` endpoints, which you can try at <http://127.0.0.1:8770/docs> (`/api/metrics/status`
+tells you which dataset version is loaded). What each panel means is in [frontend_readme.md](frontend_readme.md).
+Run the command from the repo root, with the virtual environment of section 1 active. (The browser
+smoke test `episode_viewer/capture_screenshots.py` is not needed to use the viewer; it also needs
+`pip install websockets` and an Edge or Chrome, and its `other` scenario opens a run that is not in the
+dataset, so it fails on that step on a fresh clone.)
 
 ### Which commit to check out
 
