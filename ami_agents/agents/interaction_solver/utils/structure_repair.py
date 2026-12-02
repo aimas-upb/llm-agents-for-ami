@@ -29,7 +29,9 @@ a note, so the plan's explanation records what was inferred.
                         clause it is dropped, and a goal that started on it
                         starts now instead (noted: part of the request is
                         then lost, which the explanation says)
-    fill_goal_defaults  a goal naming its device and action but missing
+    fill_goal_defaults  "level 50" is the level 50, not 50% (the structurer
+                        marks it a percentage, and the planner would scale it
+                        to the range: 128 of 254); a goal naming its device and action but missing
                         goal_effect ("set"), goal_kind ("achievement") or
                         goal_specificity (explicit / incomplete / ambiguous by
                         what it names) gets the default; an "explicit" goal
@@ -166,6 +168,11 @@ def fill_goal_defaults(structure: GoalStructure) -> List[str]:
     for gid, goal in structure.goals.items():
         filled = []
         has_action = bool(goal.affordance_name or goal.affordance_class)
+        text = (goal.target_value_text or "").strip().lower()
+        if (goal.target_value_is_percentage and text and "%" not in text
+                and "percent" not in text and re.match(r"^(?:to\s+)?level\s+\d+(?:\.\d+)?$", text)):
+            goal.target_value_is_percentage = False
+            filled.append("a level, not a percentage")
         if goal.goal_effect is None and has_action:
             goal.goal_effect = "set"
             filled.append("effect set")

@@ -202,6 +202,70 @@ def _all_rooms(graph: Graph, property_class: str) -> List[Tuple[Any, Any]]:
 
 
 # --------------------------------------------------------------------------
+# Deterministic time sources
+# --------------------------------------------------------------------------
+
+REMAINING_TIME_CLASS = "homeont:RemainingTime"
+
+
+def remaining_time_source(graph: Graph, target: PredicateTarget) -> Optional[Dict[str, Any]]:
+    """The TimeSource for an event on a device that reports how long its run
+    has left: the one RemainingTime property of the predicate's device
+    (SimuHome's `countdownTime`, in seconds), read as a duration -- or, when the
+    device reports an end time instead, that, read as a timestamp. None when
+    the predicate reads several devices or its device reports neither.
+
+    This is what the profiling model is asked for under `time_to_event`; the
+    answer is fixed by the TD, so a small model's slip (45 of 58 answers in
+    one run were not TimeSources) need not cost the plan its timing."""
+    artifacts = [a for a in dict.fromkeys(target.artifacts) if a is not None]
+    if len(artifacts) != 1:
+        return None
+    (artifact,) = artifacts
+    wanted = URIRef(expand(REMAINING_TIME_CLASS))
+    found: List[Tuple[str, PropertyInfo]] = []
+    for prop in graph.objects(artifact, TD.hasPropertyAffordance):
+        if (prop, RDF.type, wanted) not in graph:
+            continue
+        info = _info(graph, artifact, prop)
+        if info is None:
+            continue
+        kind = info.schema.get("type")
+        reads_as = "duration" if kind in ("number", "integer") else (
+            "timestamp" if kind == "string" else None)
+        if reads_as:
+            found.append((reads_as, info))
+    if not found:
+        return None
+    # A countdown in seconds over an end time: no clock to agree on.
+    reads_as, info = sorted(found, key=lambda f: (f[0] != "duration", f[1].prop))[0]
+    return {"ref": {"artifact_name": info.artifact, "property_name": info.prop,
+                    "property_field": "NA"}, "reads_as": reads_as}
+
+
+def complete_time_sources(graph: Graph, profile: Dict[str, Dict[str, Any]],
+                          targets: Dict[str, PredicateTarget]) -> List[str]:
+    """Fill every `time_to_event` the profiling model left on its fallback
+    with the device's own remaining-time property (`remaining_time_source`),
+    in place; returns a note per item completed."""
+    notes: List[str] = []
+    for item in profile.values():
+        if item.get("question") != "time_to_event" or item.get("source") == "model":
+            continue
+        target = targets.get(item.get("target"))
+        source = remaining_time_source(graph, target) if target else None
+        if source is None:
+            continue
+        item["answer"] = {"time_to_event": source}
+        item["source"] = "deterministic"
+        item.pop("reason", None)
+        notes.append(f"{item['id']} time_to_event {item['target']}: read from "
+                     f"{source['ref']['artifact_name']}'s {source['ref']['property_name']} "
+                     f"(the device's remaining-time property)")
+    return notes
+
+
+# --------------------------------------------------------------------------
 # The profiling context
 # --------------------------------------------------------------------------
 

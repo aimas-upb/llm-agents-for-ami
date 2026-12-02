@@ -87,6 +87,7 @@ from ..utils.dependency_compiler import (
 from ..utils.dependency_context import (
     PredicateTarget,
     artifact_of_url,
+    complete_time_sources,
     known_properties,
     profile_context,
     property_info,
@@ -226,6 +227,9 @@ class DependencyGoalPlanningBehaviour(OneShotBehaviour):
         trace: Dict[str, Any] = {}
         profile, fallbacks, asked = await self._profile(graph, structure, checklist,
                                                         devices, targets, trace)
+        # An event's time left is fixed by its device's TD: a question the
+        # model did not answer as a TimeSource is answered from the TD.
+        fallbacks = fallbacks + complete_time_sources(graph, profile, targets)
         llm = llm or asked
         started = self._timed("profiling", started)
 

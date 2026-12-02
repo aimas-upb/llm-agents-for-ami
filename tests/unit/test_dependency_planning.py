@@ -335,3 +335,38 @@ def test_a_timing_question_says_what_it_read():
                     "dryer_1's countdownTime: no value.)")
     # Nothing read: the question alone.
     assert _with_reads(["Q?"], []) == "Q?"
+
+
+class TestDeterministicTimeSources:
+    """An appliance event's time left comes from its device's remaining-time
+    property when the profiling model does not say so itself."""
+
+    def test_the_countdown_is_the_source(self, graph):
+        from ami_agents.agents.interaction_solver.utils.dependency_context import (
+            complete_time_sources, remaining_time_source, resolve_predicate)
+        from ami_agents.shared.models.goal_structure import PredicateSpec
+        target = resolve_predicate(graph, PredicateSpec.from_dict(WASHER_DONE))
+        assert remaining_time_source(graph, target) == {
+            "ref": {"artifact_name": "washer_1", "property_name": "countdownTime",
+                    "property_field": "NA"}, "reads_as": "duration"}
+        profile = {"Q1": {"id": "Q1", "question": "time_to_event", "target": "P1",
+                          "answer": {"fallback": "at_event"}, "source": "fallback", "reason": "x"},
+                   "Q2": {"id": "Q2", "question": "time_to_event", "target": "P1",
+                          "answer": {"time_to_event": {"ref": {"artifact_name": "washer_1",
+                                                               "property_name": "endTime"},
+                                                       "reads_as": "timestamp"}}, "source": "model"}}
+        notes = complete_time_sources(graph, profile, {"P1": target})
+        assert profile["Q1"]["source"] == "deterministic"
+        assert profile["Q1"]["answer"]["time_to_event"]["ref"]["property_name"] == "countdownTime"
+        assert profile["Q2"]["source"] == "model"            # the model's own answer stands
+        assert len(notes) == 1 and "countdownTime" in notes[0]
+
+    def test_a_device_without_one_stays_on_the_fallback(self, graph):
+        from ami_agents.agents.interaction_solver.utils.dependency_context import (
+            complete_time_sources, resolve_predicate)
+        from ami_agents.shared.models.goal_structure import PredicateSpec
+        target = resolve_predicate(graph, PredicateSpec.from_dict(LIGHT_ON))
+        profile = {"Q1": {"id": "Q1", "question": "time_to_event", "target": "P1",
+                          "answer": {"fallback": "at_event"}, "source": "fallback"}}
+        assert complete_time_sources(graph, profile, {"P1": target}) == []
+        assert profile["Q1"]["source"] == "fallback"

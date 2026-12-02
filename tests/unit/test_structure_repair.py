@@ -276,3 +276,14 @@ class TestCompleteTogether:
                                     intent_text="Start dryer 1 now and pause it when dishwasher 1 finishes",
                                     structure="dependency")
         assert complete_together(s) == [] and s.predicates == {}
+
+
+def test_a_level_is_not_a_percentage():
+    s = _structure({"G1": _goal(affordance_name="brightness", goal_effect="set", target_value_text="level 50",
+                                target_value_determined="50", target_value_is_percentage=True),
+                    "G2": _goal(affordance_name="brightness", goal_effect="set", target_value_text="50%",
+                                target_value_determined="50", target_value_is_percentage=True)}, {})
+    notes = fill_goal_defaults(s)
+    assert s.goals["G1"].target_value_is_percentage is False
+    assert s.goals["G2"].target_value_is_percentage is True
+    assert notes == ["G1 taken as a level, not a percentage"]
