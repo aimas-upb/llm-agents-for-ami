@@ -69,12 +69,20 @@ nvidia-smi -L || true
 # starting a llama-server with its CUDA libraries, under a 30 s watchdog, and
 # a cold read of those 2 GB over the NFS home misses it -- Ollama then falls
 # back to the CPU without failing. The copy is kept per node and reused.
+# Two jobs landing on one node at once would copy over each other (cp: File
+# exists, and set -e ends the job): the copy runs under a node-local lock and
+# goes to a staging directory that is renamed into place when complete.
 OLLAMA_LOCAL="${OLLAMA_LOCAL:-/tmp/ollama-$(basename "$OLLAMA_DIR")-$USER}"
-if [ ! -x "$OLLAMA_LOCAL/bin/ollama" ] || [ "$OLLAMA_DIR/bin/ollama" -nt "$OLLAMA_LOCAL/bin/ollama" ]; then
-  echo "copying ollama bundle to $OLLAMA_LOCAL ..."
-  rm -rf "$OLLAMA_LOCAL"; mkdir -p "$OLLAMA_LOCAL"
-  cp -a "$OLLAMA_DIR/." "$OLLAMA_LOCAL/"
-fi
+copy_ollama() {
+  if [ ! -x "$OLLAMA_LOCAL/bin/ollama" ] || [ "$OLLAMA_DIR/bin/ollama" -nt "$OLLAMA_LOCAL/bin/ollama" ]; then
+    echo "copying ollama bundle to $OLLAMA_LOCAL ..."
+    rm -rf "$OLLAMA_LOCAL" "$OLLAMA_LOCAL.staging"; mkdir -p "$OLLAMA_LOCAL.staging"
+    cp -a "$OLLAMA_DIR/." "$OLLAMA_LOCAL.staging/"
+    mv "$OLLAMA_LOCAL.staging" "$OLLAMA_LOCAL"
+  fi
+}
+export -f copy_ollama; export OLLAMA_DIR OLLAMA_LOCAL
+flock -w 900 "$OLLAMA_LOCAL.lock" bash -c copy_ollama
 OLLAMA_BIN="$OLLAMA_LOCAL/bin/ollama"
 
 OLLAMA_PORT=$(( 11500 + SLURM_JOB_ID % 1000 ))
