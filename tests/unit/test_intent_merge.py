@@ -96,3 +96,17 @@ def test_chatter_before_a_goal_is_not_a_wait():
         _goal("Start dryer 1 in the utility room now"),
     ])
     assert len(merged) == 2
+
+
+def test_timed_goal_requests_get_the_temporal_label():
+    from ami_agents.agents.user_assistant.utils.intent_merge import with_timing_qualifiers
+    out = with_timing_qualifiers([
+        _goal("Close blinds 2 in living room fully closed 13 minutes from now", "explicit", "achievement"),
+        _goal("turn on light 1 in the kitchen at 5:48 PM", "explicit", "achievement"),
+        _goal("turn on light 1 in the kitchen", "explicit", "achievement"),
+        _goal("pause it when dryer 1 finishes", "explicit", "achievement", "temporal_dependency"),
+        AtomicIntent(text="is it 5 minutes from now?", type="ENV_STATE_REQUEST", reason="q")])
+    assert [i.qualifiers for i in out[:4]] == [
+        ["explicit", "achievement", "temporal_dependency"], ["explicit", "achievement", "temporal_dependency"],
+        ["explicit", "achievement"], ["explicit", "achievement", "temporal_dependency"]]
+    assert out[4].qualifiers == []

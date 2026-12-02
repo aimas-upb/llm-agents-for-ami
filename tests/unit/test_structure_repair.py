@@ -287,3 +287,57 @@ def test_a_level_is_not_a_percentage():
     assert s.goals["G1"].target_value_is_percentage is False
     assert s.goals["G2"].target_value_is_percentage is True
     assert notes == ["G1 taken as a level, not a percentage"]
+
+
+class TestTimeGoals:
+    def _s(self, goals, text="x"):
+        return GoalStructure.from_dict({"goals": goals, "predicates": {}}, intent_text=text,
+                                       structure="dependency")
+
+    def test_from_now_is_a_delay(self):
+        from ami_agents.agents.interaction_solver.utils.structure_repair import time_goals
+        s = self._s({"G1": _goal(intent_text="close blinds 2 in the living room 13 minutes from now")})
+        notes = time_goals(s)
+        assert (s.goals["G1"].timing.starts, s.goals["G1"].timing.offset_text) == ("after_delay", "13 minutes")
+        assert notes == ["G1 starts in 13 minutes: its words say so"]
+
+    def test_after_the_previous_action_and_then(self):
+        from ami_agents.agents.interaction_solver.utils.structure_repair import time_goals
+        s = self._s({"G1": _goal(intent_text="set fan 30% in 20 minutes"),
+                     "G2": _goal(intent_text="increase it to 50% 23 minutes after the previous action"),
+                     "G3": _goal(intent_text="then switch it off")})
+        time_goals(s)
+        assert (s.goals["G1"].timing.starts, s.goals["G1"].timing.offset_text) == ("after_delay", "20 minutes")
+        t2 = s.goals["G2"].timing
+        assert (t2.starts, t2.ref_goal, t2.offset_text) == ("after_goal", "G1", "23 minutes")
+        assert (s.goals["G3"].timing.starts, s.goals["G3"].timing.ref_goal) == ("after_goal", "G2")
+
+    def test_a_clock_time(self):
+        from ami_agents.agents.interaction_solver.utils.structure_repair import time_goals
+        s = self._s({"G1": _goal(intent_text="turn on light 1 in the kitchen at 5:48 PM")})
+        time_goals(s)
+        assert (s.goals["G1"].timing.starts, s.goals["G1"].timing.time_text) == ("at_time", "5:48 PM")
+
+    def test_a_single_goal_reads_the_requests_words(self):
+        from ami_agents.agents.interaction_solver.utils.structure_repair import time_goals
+        s = self._s({"G1": _goal(intent_text="turn on light 1 in the kitchen")},
+                    text="Also switch on light 1 in the kitchen 11 minutes from now so the countertop is lit")
+        time_goals(s)
+        assert s.goals["G1"].timing.offset_text == "11 minutes"
+
+    def test_timed_goals_and_event_timed_words_are_left_alone(self):
+        from ami_agents.agents.interaction_solver.utils.structure_repair import time_goals
+        s = self._s({"G1": _goal(intent_text="turn on light 1 in 5 minutes", timing={"starts": "now"}),
+                     "G2": _goal(intent_text="turn on light 2 when the dryer finishes"),
+                     "G3": _goal(intent_text="in the kitchen turn on the fan")})
+        assert time_goals(s) == []
+        assert s.goals["G1"].timing.starts == "now" and s.goals["G2"].timing is None
+        assert s.goals["G3"].timing is None
+
+    def test_a_triggered_goal_is_not_retimed(self):
+        from ami_agents.agents.interaction_solver.utils.structure_repair import time_goals
+        s = GoalStructure.from_dict(
+            {"goals": {"G1": _goal(intent_text="20 minutes from now turn on light 1")},
+             "predicates": {"P1": {**DRYER_DONE, "applies_to": ["G1"]}}},
+            intent_text="x", structure="dependency")
+        assert time_goals(s) == []

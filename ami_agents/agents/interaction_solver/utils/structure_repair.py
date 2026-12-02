@@ -39,6 +39,12 @@ a note, so the plan's explanation records what was inferred.
                         given, is "incomplete" (the incomplete planner finds
                         the one candidate by its names)
 
+    time_goals          a goal with no timing whose words carry one: "13 minutes
+                        from now" / "in 13 minutes" -> after_delay; "at 5:48 PM"
+                        -> at_time; "N minutes after the previous action" /
+                        "then" / "N minutes later" -> after_goal the goal before
+                        it. The structurer drops these in about a quarter of
+                        the timed requests; the words are unambiguous
     complete_together   "time it so A and B finish at the same time": the goal
                         about one appliance completes with the other's run. When
                         the request names an appliance no goal is about (it is
@@ -290,7 +296,63 @@ def complete_together(structure: GoalStructure) -> List[str]:
     return notes
 
 
-REPAIRS = (drop_placeholders, name_predicates, fill_goal_defaults, complete_together, link_triggers)
+_NUM = r"(?:\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|half an?|a couple of|a few)"
+_UNIT = r"(?:minutes?|mins?|hours?|hrs?|seconds?|secs?)"
+_SPAN = rf"({_NUM}\s*{_UNIT}(?:\s+and\s+{_NUM}\s*{_UNIT})?)"
+_FROM_NOW = re.compile(rf"\b{_SPAN}\s+(?:from\s+now|later\s+than\s+now)\b|\bin\s+{_SPAN}(?:\s+from\s+now)?\b(?!\s+(?:after|before|of|the))", re.I)
+_AFTER_PREVIOUS = re.compile(
+    rf"\b{_SPAN}\s+(?:after|past|beyond)\s+(?:the\s+)?(?:previous|prior|last|first|that)\s+(?:action|step|one|command|change)\b"
+    rf"|\b{_SPAN}\s+(?:later|after\s+that|afterwards)\b|\b(?:then|after\s+that|afterwards|next),?\s+{_SPAN}\s+(?:later|after)?", re.I)
+_THEN = re.compile(r"^\s*(?:and\s+)?(?:then|after\s+that|afterwards|next)\b", re.I)
+_AT_TIME = re.compile(r"\bat\s+(\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?|noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+(?:o'?clock|thirty|fifteen|forty[- ]five|[a-z]+)){0,2}\s*(?:[ap]\.?m\.?))\b(?![^.]{0,30}\b(?:after|before)\b)", re.I)
+_EVENT_WORDS = re.compile(r"\b(?:when|once|after|before|until)\b[^.]*\b(?:finish\w*|done|ends?|complete\w*|stops?)\b", re.I)
+
+
+def _first_span(m: re.Match) -> str:
+    return next(g for g in m.groups() if g).strip()
+
+
+def time_goals(structure: GoalStructure) -> List[str]:
+    """Give a timing-less goal the timing its words state (module docstring)."""
+    notes: List[str] = []
+    triggered = {gid for p in structure.predicates.values() if p.role in ("trigger", "recurrence")
+                 for gid in p.applies_to or []}
+    previous = None
+    for gid, goal in structure.goals.items():
+        text = goal.intent_text or ""
+        if len(structure.goals) == 1 and not _FROM_NOW.search(text) and not _AT_TIME.search(text):
+            text = structure.intent_text or text
+        timing = goal.timing
+        untimed = timing is None or (timing.starts is None and not timing.completes_with)
+        if untimed and gid not in triggered and not _EVENT_WORDS.search(text):
+            m = _FROM_NOW.search(text)
+            if m:
+                goal.timing = timing or GoalTiming()
+                goal.timing.starts, goal.timing.offset_text = "after_delay", _first_span(m)
+                notes.append(f"{gid} starts in {goal.timing.offset_text}: its words say so")
+            else:
+                m = _AFTER_PREVIOUS.search(text)
+                if m and previous:
+                    goal.timing = timing or GoalTiming()
+                    goal.timing.starts, goal.timing.ref_goal = "after_goal", previous
+                    goal.timing.offset_text = _first_span(m)
+                    notes.append(f"{gid} starts {goal.timing.offset_text} after {previous}: its words say so")
+                elif _THEN.match(text) and previous:
+                    goal.timing = timing or GoalTiming()
+                    goal.timing.starts, goal.timing.ref_goal = "after_goal", previous
+                    notes.append(f"{gid} starts after {previous}: its words say so")
+                else:
+                    m = _AT_TIME.search(text)
+                    if m:
+                        goal.timing = timing or GoalTiming()
+                        goal.timing.starts, goal.timing.time_text = "at_time", m.group(1).strip()
+                        notes.append(f"{gid} starts at {goal.timing.time_text}: its words say so")
+        previous = gid
+    return notes
+
+
+REPAIRS = (drop_placeholders, name_predicates, fill_goal_defaults, time_goals, complete_together,
+           link_triggers)
 
 
 def repair_structure(structure: GoalStructure) -> List[str]:

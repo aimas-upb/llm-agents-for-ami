@@ -35,6 +35,8 @@ replies is `behaviours/explicit_goal_planning.py`.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from typing import Any, Dict, List, Optional
 
 from rdflib import Graph, Literal, URIRef
@@ -322,7 +324,17 @@ def plan_explicit_goal(graph: Graph, goal: GoalSpec) -> Optional[Dict[str, Any]]
     where = f"{goal.artifact_name}.{goal.affordance_name}"
 
     # 1. Find the action. Zero or several matches end here, with the reason.
+    #    The titles identify the action; the command class and the room are
+    #    consistency checks, and a structurer that copied the class of a
+    #    neighbouring action (SetModeCommand for a dryness level) or misnamed
+    #    the room should not lose a uniquely titled action over it.
     actions = find_actions(graph, goal)
+    if not actions and goal.artifact_name and goal.affordance_name:
+        for relaxed in (replace(goal, affordance_class=None),
+                        replace(goal, affordance_class=None, location_class=None)):
+            actions = find_actions(graph, relaxed)
+            if actions:
+                break
     distinct = {a["affordance"] for a in actions}
     if not distinct:
         return _impossible(

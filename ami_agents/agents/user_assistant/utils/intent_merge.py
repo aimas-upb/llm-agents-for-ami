@@ -21,6 +21,12 @@ finishes") -- joins the goal before it.
 
 Qualifiers of merged intents are united, with `temporal_dependency` added.
 Queries and intents about other devices are left as they are.
+
+`with_timing_qualifiers(intents)` adds `temporal_dependency` to a GOAL_REQUEST
+whose words carry a timing ("13 minutes from now", "at 5:48 PM", "when the
+dryer finishes") but whose qualifiers do not say so: without the label the goal
+is structured on the simple path, which has no slot for the timing and loses
+it (59 of the grid's qt4 intents on one configuration).
 """
 
 from __future__ import annotations
@@ -44,7 +50,9 @@ _TIMING = re.compile(
     r"\b(?:time it so|at the same time|at once|finish(?:es|ed)?\s+(?:up\s+)?together|"
     r"both\s+(?:are\s+)?(?:done|ready|finished)|at the right time|wait for|until|"
     r"(?:when|after|before|once)\b[^.]*?\b(?:finish(?:es|ed)?|done|ends?|complete[sd]?|"
-    r"stops?))\b", re.I)
+    r"stops?)|\d+\s*(?:minutes?|mins?|hours?)\s+(?:from now|later|after|before)|"
+    r"in\s+\d+\s*(?:minutes?|mins?|hours?)|at\s+\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\b)|"
+    r"after the (?:previous|last|first) (?:action|step|one))", re.I)
 
 _ALIASES = {"washing machine": "washer", "dish washer": "dishwasher", "robotic vacuum": "robot vacuum",
             "vacuum cleaner": "robot vacuum", "rvc": "robot vacuum", "lamp": "light",
@@ -110,3 +118,13 @@ def merge_coupled_intents(intents: List[AtomicIntent]) -> List[AtomicIntent]:
                 target.qualifiers.append(qualifier)
         target.reason = f"{target.reason}; merged with: {intent.reason}"
     return merged
+
+
+def with_timing_qualifiers(intents: List[AtomicIntent]) -> List[AtomicIntent]:
+    """Label every timed GOAL_REQUEST a temporal dependency (module docstring);
+    the intents are returned as given, labels added in place."""
+    for intent in intents:
+        if (intent.type == "GOAL_REQUEST" and _timed(intent.text)
+                and not {"temporal_dependency", "sequential_dependency"} & set(intent.qualifiers)):
+            intent.qualifiers.append("temporal_dependency")
+    return intents

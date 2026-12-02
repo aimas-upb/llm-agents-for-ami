@@ -120,13 +120,13 @@ class TestSimuHome:
             target_value_determined="true"))
         assert result["tree"]["parameters"] == {"value": True}
 
-    def test_a_class_from_another_action_is_rejected(self, isa_graph):
-        # The titles name hvacMode, the class is onOff's: the structure
-        # contradicts itself, and is not planned.
+    def test_a_class_from_another_action_yields_to_the_title(self, isa_graph):
+        # The titles name hvacMode, the class is onOff's: the structurer copied
+        # a neighbouring action's class; the uniquely titled action is planned.
         result = plan_explicit_goal(isa_graph, _goal(
             affordance_class="homeont:SetOnOffCommand", affordance_name="hvacMode",
             target_value_determined="3"))
-        assert result["impossible"]
+        assert result["tree"]["name"] == "bathroom_air_conditioner_1.hvacMode"
 
     def test_a_value_outside_the_enum_is_impossible(self, isa_graph):
         result = plan_explicit_goal(isa_graph, _goal(
@@ -141,9 +141,17 @@ class TestSimuHome:
             target_value_determined="cool"))
         assert result["impossible"]
 
-    def test_no_match_is_impossible(self, isa_graph):
+    def test_a_misnamed_room_yields_to_the_device_title(self, isa_graph):
+        # The device title names the device; the room is the structurer's guess.
         result = plan_explicit_goal(isa_graph, _goal(
             location_class="homeont:Kitchen",
+            affordance_class="homeont:SetModeCommand", affordance_name="hvacMode",
+            target_value_determined="3"))
+        assert result["tree"]["name"] == "bathroom_air_conditioner_1.hvacMode"
+
+    def test_no_match_is_impossible(self, isa_graph):
+        result = plan_explicit_goal(isa_graph, _goal(
+            artifact_name="kitchen_air_conditioner_9", location_class="homeont:Kitchen",
             affordance_class="homeont:SetModeCommand", affordance_name="hvacMode",
             target_value_determined="3"))
         assert result["impossible"]
@@ -378,3 +386,17 @@ class TestNoInputActions:
             affordance_class="homeont:SetModeCommand", affordance_name="hvacMode",
             target_value_text="cooling mode", target_value_determined=None))
         assert result is None
+
+
+def test_a_uniquely_titled_action_survives_a_wrong_class_or_room(odd_graph):
+    """The structurer copied a neighbouring action's class: the title decides."""
+    wrong_class = plan_explicit_goal(odd_graph, _lamp(affordance_name="speed", parameter_name="NA",
+                                                      affordance_class="homeont:SetModeCommand",
+                                                      target_value_determined="40"))
+    assert wrong_class["tree"]["parameters"] == {"value": 40}
+    wrong_room = plan_explicit_goal(odd_graph, _lamp(affordance_name="speed", parameter_name="NA",
+                                                     location_class="homeont:Garage",
+                                                     target_value_determined="40"))
+    assert wrong_room["tree"]["parameters"] == {"value": 40}
+    # Several actions of one title are still not guessed between.
+    assert plan_explicit_goal(odd_graph, _lamp(affordance_name="power", target_value_determined="true"))["impossible"]
