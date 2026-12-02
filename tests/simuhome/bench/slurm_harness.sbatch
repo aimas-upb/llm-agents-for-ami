@@ -9,10 +9,10 @@
 #SBATCH --time=23:00:00
 #SBATCH --output=%x_%j.out
 #SBATCH --error=%x_%j.err
-# wn11: cuInit fails after a 30 s kernel wait since the driver upgrade of
-# 2026-10-13 (error 919); wn16: idle but without the home mount (exit 53).
-# dgxa100-ncit-wn01: the same missing home mount.
-#SBATCH --exclude=ucsc-precis-h200-wn11,ucsc-precis-h200-wn16,dgxa100-ncit-wn01
+# dgxa100-ncit-wn01: no home mount (exit 53) as of 2026-11. wn11 (cuInit error
+# 919) and wn16 (no home) were repaired by the maintenance of 2026-11-09/12:
+# both checked on 2026-12-02 (home mounted, Ollama finds the H200).
+#SBATCH --exclude=dgxa100-ncit-wn01
 #
 # One SimuHome harness run (tests/simuhome/bench/harness.py) on a GPU node,
 # with the variant's local models served by an Ollama started on the node.

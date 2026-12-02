@@ -341,3 +341,13 @@ class TestTimeGoals:
              "predicates": {"P1": {**DRYER_DONE, "applies_to": ["G1"]}}},
             intent_text="x", structure="dependency")
         assert time_goals(s) == []
+
+
+def test_a_clock_time_beside_a_delay_is_kept_for_the_check():
+    from ami_agents.agents.interaction_solver.utils.structure_repair import time_goals
+    s = GoalStructure.from_dict({"goals": {"G1": _goal(
+        intent_text="At 10:46 AM, which is eight minutes from now, turn on AC 1 in the living room")},
+        "predicates": {}}, intent_text="x", structure="dependency")
+    time_goals(s)
+    t = s.goals["G1"].timing
+    assert (t.starts, t.offset_text, t.stated_start_time_text) == ("after_delay", "eight minutes", "10:46 AM")

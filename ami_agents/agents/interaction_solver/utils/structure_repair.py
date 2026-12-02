@@ -304,7 +304,7 @@ _AFTER_PREVIOUS = re.compile(
     rf"\b{_SPAN}\s+(?:after|past|beyond)\s+(?:the\s+)?(?:previous|prior|last|first|that)\s+(?:action|step|one|command|change)\b"
     rf"|\b{_SPAN}\s+(?:later|after\s+that|afterwards)\b|\b(?:then|after\s+that|afterwards|next),?\s+{_SPAN}\s+(?:later|after)?", re.I)
 _THEN = re.compile(r"^\s*(?:and\s+)?(?:then|after\s+that|afterwards|next)\b", re.I)
-_AT_TIME = re.compile(r"\bat\s+(\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?|noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+(?:o'?clock|thirty|fifteen|forty[- ]five|[a-z]+)){0,2}\s*(?:[ap]\.?m\.?))\b(?![^.]{0,30}\b(?:after|before)\b)", re.I)
+_AT_TIME = re.compile(r"\bat\s+(\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?|noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)(?:\s+(?:o'?clock|thirty|fifteen|forty[- ]five|[a-z]+)){0,2}\s*(?:[ap]\.?m\.?))\b(?![^.]{0,30}\b(?:after|before)\b(?![^.]{0,20}\bprevious))", re.I)
 _EVENT_WORDS = re.compile(r"\b(?:when|once|after|before|until)\b[^.]*\b(?:finish\w*|done|ends?|complete\w*|stops?)\b", re.I)
 
 
@@ -329,7 +329,13 @@ def time_goals(structure: GoalStructure) -> List[str]:
             if m:
                 goal.timing = timing or GoalTiming()
                 goal.timing.starts, goal.timing.offset_text = "after_delay", _first_span(m)
-                notes.append(f"{gid} starts in {goal.timing.offset_text}: its words say so")
+                # "At 10:46 AM, which is eight minutes from now": the clock time
+                # is kept for the planner to check against the delay.
+                clock = _AT_TIME.search(text)
+                if clock and not goal.timing.stated_start_time_text:
+                    goal.timing.stated_start_time_text = clock.group(1).strip()
+                notes.append(f"{gid} starts in {goal.timing.offset_text}: its words say so"
+                             + (f" (stated as {goal.timing.stated_start_time_text})" if clock else ""))
             else:
                 m = _AFTER_PREVIOUS.search(text)
                 if m and previous:
