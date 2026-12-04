@@ -1,0 +1,50 @@
+# HomeBench harness config, ECAI-400 on local models (Ollama), combination M1-gemma1B:
+#   segmentation                  Qwen3-8B
+#   guarding                      DeepSeek-R1-Distill-Qwen-1.5B
+#   structuring                   Gemma 3 1B       <- the only difference from M1
+#   profiling                     Qwen3-8B
+#   planning (+ response)         Qwen2.5-Coder-7B-Instruct
+# The models are the 16k-context copies made by tests/homebench/ollama/setup.ps1
+# (gemma3-1b-16k: Modelfile.gemma3-1b-16k).
+#
+# M1 with a small structuring model, nothing decoded: the control for the same model with the
+# trie (homebench.ecai.M1-gemma1B.pv-trie-v2.yaml), and a further size beside Qwen3-8B (M1), Qwen3-4B (M1-4B) and
+# DeepSeek-R1-Distill-Qwen-7B (M3).
+# Gemma 3 1B is not a reasoning model: it writes the JSON reply with no <think> block, so the
+# trie decoding prefills the reply with no thinking head (`_reasoning` is empty). Whether Ollama's
+# gemma3 template continues a final assistant message and returns `top_logprobs` is not known
+# until a smoke run (see tests/homebench/prompt-variants.md, arms M1-gemma1B / G2-M1-gemma1B).
+#
+#   conda run -n ami-agents python -m tests.simuhome.bench.harness \
+#       --config tests/homebench/variants/homebench.ecai.M1-gemma1B.yaml --dry-run
+#
+# On fep:
+#   sbatch --export=ALL,REPO=$HOME/llm-agents-for-ami,VARIANT=tests/homebench/variants/homebench.ecai.M1-gemma1B.yaml,WORKERS=1 \
+#     tests/simuhome/bench/slurm_harness.sbatch
+#
+# The records directory is named after the file (no `name:` key): <out>/homebench.ecai.M1-gemma1B/.
+
+suite: homebench
+benchmark: tests/homebench/ecai400   # the 400 ECAI episodes, corrections applied
+
+providers:
+  local: {base_url: "http://localhost:11434/v1"}     # Ollama; the planner needs tool calling
+
+models:
+  segmentation:  {provider: local, model: "qwen3-8b-16k", temperature: 0}
+  structuring:   {provider: local, model: "gemma3-1b-16k", temperature: 0}
+  planning:
+    explicit:    {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+    general:     {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+  profiling:     {provider: local, model: "qwen3-8b-16k", temperature: 0}
+  guarding:      {provider: local, model: "ds-r1-1.5b-16k", temperature: 0}
+  response:      {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+
+run:
+  episodes: "hb*"          # every episode of the benchmark directory above
+  limit: null
+  workers: 1               # one local model at a time: parallel workers only queue on it
+  context: none
+  memory: "off"
+  guidelines: homebench    # homebench: no device conditions | default: as deployed
+  environment: "on"        # as the ECAI run (env_on): room environments and action effects

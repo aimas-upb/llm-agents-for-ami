@@ -1,0 +1,49 @@
+# HomeBench harness config, ECAI-400 on local models: M1-gemma4B with structuring decoded by the
+# trie with abstention (the control is homebench.ecai.M1-gemma4B.yaml, nothing set; the same arm
+# on Qwen3-4B is homebench.ecai.M1-4B.pv-trie-v2.yaml, on DeepSeek-R1-7B homebench.ecai.M3.pv-trie-v2.yaml):
+#   prompt_variants.structuring   decoding: iri_trie_v2
+#
+# M1-gemma4B is M1 with Gemma 3 4B (`gemma3-4b-16k`) at structuring in place of Qwen3-8B.
+# Gemma 3 4B is not a reasoning model: it writes the JSON reply with no <think> block, so the
+# trie decoding prefills the reply with no thinking head (`_reasoning` is empty). Ollama's gemma3
+# template continued the prefilled reply and returned `top_logprobs` for the 1B (see
+# tests/homebench/prompt-variants.md, arms M1-gemma1B); the 4B shares the template and is checked
+# on the first episodes of the fep job of this config.
+#
+# Everything else is M1's, so a difference in the results is the variant's.
+#
+#   conda run -n ami-agents python -m tests.simuhome.bench.harness \
+#       --config tests/homebench/variants/homebench.ecai.M1-gemma4B.pv-trie-v2.yaml --dry-run
+#
+# On fep:
+#   sbatch --export=ALL,REPO=$HOME/llm-agents-for-ami,VARIANT=tests/homebench/variants/homebench.ecai.M1-gemma4B.pv-trie-v2.yaml,WORKERS=1 \
+#     tests/simuhome/bench/slurm_harness.sbatch
+
+suite: homebench
+benchmark: tests/homebench/ecai400   # the 400 ECAI episodes, corrections applied
+
+providers:
+  local: {base_url: "http://localhost:11434/v1"}     # Ollama; the planner needs tool calling
+
+models:
+  segmentation:  {provider: local, model: "qwen3-8b-16k", temperature: 0}
+  structuring:   {provider: local, model: "gemma3-4b-16k", temperature: 0}
+  planning:
+    explicit:    {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+    general:     {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+  profiling:     {provider: local, model: "qwen3-8b-16k", temperature: 0}
+  guarding:      {provider: local, model: "ds-r1-1.5b-16k", temperature: 0}
+  response:      {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+
+run:
+  episodes: "hb*"          # every episode of the benchmark directory above
+  limit: null
+  workers: 1               # one local model at a time: parallel workers only queue on it
+  context: none
+  memory: "off"
+  guidelines: homebench    # homebench: no device conditions | default: as deployed
+  environment: "on"        # as the ECAI run (env_on): room environments and action effects
+
+# How structuring builds its prompt (ami_agents/shared/utils/prompt_variants.py):
+prompt_variants:
+  structuring: {decoding: iri_trie_v2}

@@ -1,0 +1,44 @@
+# Config M3 of the local-model grid on SimuHome, on the GPU node: the HomeBench M3 model split
+# (tests/homebench/variants/homebench.ecai.M3.yaml) on the same weights, with the run block and
+# the judge of fep.M1.yaml, so the scores compare with the other fep SimuHome rows:
+#   segmentation                  Qwen3-8B
+#   guarding                      DeepSeek-R1-Distill-Qwen-1.5B
+#   structuring + profiling       DeepSeek-R1-Distill-Qwen-7B
+#   planning (+ response)         Qwen2.5-Coder-7B-Instruct
+# The plain Ollama tags, not the -16k copies of tests/homebench/ollama/: SimuHome's structuring
+# prompts reach 21k tokens (qt4-2 with `context: prepend`; the -16k copies answered 400 "exceeds
+# the available context size", smoke job 305068), so the models run at the sbatch's OLLAMA_CTX
+# (32768: a 21k prompt plus the 8192 of max_tokens fits). Same weights as the -16k copies.
+# max_tokens are fep.M1.yaml's (thinking models 8192 / 4096), so a reasoning loop of a distill
+# model ends at the cap instead of running to the end of the context; guarding is 4096, not
+# M1's 1024, because DeepSeek-R1-Distill thinks before it answers where gemma3:1b does not.
+# This file is the control of fep.M3.pv-trie-v2.yaml, which differs only by `prompt_variants`.
+#
+#   sbatch --export=ALL,REPO=$HOME/llm-agents-for-ami,VARIANT=tests/simuhome/bench/variants/fep.M3.yaml,ATTEMPT=simuhome-m3 \
+#          tests/simuhome/bench/slurm_harness.sbatch
+name: fep-M3
+
+providers:
+  local:  {base_url: "http://localhost:11434/v1"}
+  openai: {api_key_env: OPENAI_API_KEY}
+
+models:
+  segmentation:  {provider: local, model: "qwen3:8b", temperature: 0, max_tokens: 8192}
+  structuring:   {provider: local, model: "erwan2/DeepSeek-R1-Distill-Qwen-7B:latest", temperature: 0, max_tokens: 8192}
+  planning:
+    explicit:    {provider: local, model: "qwen2.5-coder:7b-instruct", temperature: 0, max_tokens: 4096}
+    general:     {provider: local, model: "qwen2.5-coder:7b-instruct", temperature: 0, max_tokens: 4096}
+  profiling:     {provider: local, model: "erwan2/DeepSeek-R1-Distill-Qwen-7B:latest", temperature: 0, max_tokens: 4096}
+  guarding:      {provider: local, model: "erwan2/DeepSeek-R1-Distill-Qwen-1.5B:latest", temperature: 0, max_tokens: 4096}
+  response:      {provider: local, model: "qwen2.5-coder:7b-instruct", temperature: 0, max_tokens: 1024}
+  judge:         {provider: openai, model: gpt-4o-mini, temperature: 0.5}
+
+run:
+  episodes: "qt*"
+  limit: null
+  workers: 4
+  context: prepend        # as the gpt-6-luna reference run
+  memory: "off"
+
+evaluate:
+  judge: true

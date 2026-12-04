@@ -1,0 +1,39 @@
+# Config M3 of the local-model grid on SimuHome, structuring decoded by the trie with
+# abstention (experiment arm G2, `prompt_variants.structuring: {decoding: iri_trie_v2}`).
+# It is fep.M3.yaml (the control: same models, caps, run block and judge; see its header for
+# why the plain tags and the max_tokens) plus `prompt_variants`, nothing else, so a difference
+# in the scores is the variant's. The HomeBench counterparts: homebench.ecai.M3.pv-trie-v2.yaml
+# and homebench.ecai.M3.yaml. Details of the arm: tests/homebench/prompt-variants.md (G2).
+#
+#   sbatch --export=ALL,REPO=$HOME/llm-agents-for-ami,VARIANT=tests/simuhome/bench/variants/fep.M3.pv-trie-v2.yaml,ATTEMPT=simuhome-m3-trie-v2 \
+#          tests/simuhome/bench/slurm_harness.sbatch
+name: fep-M3-pv-trie-v2
+
+providers:
+  local:  {base_url: "http://localhost:11434/v1"}
+  openai: {api_key_env: OPENAI_API_KEY}
+
+models:
+  segmentation:  {provider: local, model: "qwen3:8b", temperature: 0, max_tokens: 8192}
+  structuring:   {provider: local, model: "erwan2/DeepSeek-R1-Distill-Qwen-7B:latest", temperature: 0, max_tokens: 8192}
+  planning:
+    explicit:    {provider: local, model: "qwen2.5-coder:7b-instruct", temperature: 0, max_tokens: 4096}
+    general:     {provider: local, model: "qwen2.5-coder:7b-instruct", temperature: 0, max_tokens: 4096}
+  profiling:     {provider: local, model: "erwan2/DeepSeek-R1-Distill-Qwen-7B:latest", temperature: 0, max_tokens: 4096}
+  guarding:      {provider: local, model: "erwan2/DeepSeek-R1-Distill-Qwen-1.5B:latest", temperature: 0, max_tokens: 4096}
+  response:      {provider: local, model: "qwen2.5-coder:7b-instruct", temperature: 0, max_tokens: 1024}
+  judge:         {provider: openai, model: gpt-4o-mini, temperature: 0.5}
+
+run:
+  episodes: "qt*"
+  limit: null
+  workers: 4
+  context: prepend        # as the gpt-6-luna reference run
+  memory: "off"
+
+# How structuring builds its prompt (ami_agents/shared/utils/prompt_variants.py):
+prompt_variants:
+  structuring: {decoding: iri_trie_v2}
+
+evaluate:
+  judge: true

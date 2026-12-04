@@ -15,7 +15,8 @@ $bases = @(
     "erwan2/DeepSeek-R1-Distill-Qwen-1.5B",
     "erwan2/DeepSeek-R1-Distill-Qwen-7B",
     "qwen3:4b",
-    "gemma3:1b"
+    "gemma3:1b",
+    "gemma3:4b"
 )
 foreach ($base in $bases) {
     ollama pull $base

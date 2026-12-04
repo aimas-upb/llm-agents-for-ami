@@ -1,0 +1,36 @@
+# HomeBench harness config, ECAI-400: the control of arm X on its own backend. M1-dsr15B with the
+# structuring model served by genre_server.py from the Hugging Face weights of
+# DeepSeek-R1-Distill-Qwen-1.5B, decoded freely (a request with no `xgrammar` / `genre` key is one
+# greedy completion): the same weights and server as homebench.ecai.M1-dsr15B.pv-xgrammar.yaml, so the
+# difference between the two is the grammar and nothing else (the Ollama copy, homebench.ecai.M1-dsr15B.yaml,
+# is a quantized build and a different runtime).
+#
+#   python -m tests.simuhome.bench.genre_server --model-dir <dir of DeepSeek-R1-Distill-Qwen-1.5B>
+#
+# See tests/homebench/prompt-variants.md (arm X) and work/reports/xgrammar_analiza.md.
+
+suite: homebench
+benchmark: tests/homebench/ecai400   # the 400 ECAI episodes, corrections applied
+
+providers:
+  local: {base_url: "http://localhost:11434/v1"}     # Ollama; the planner needs tool calling
+  genre: {base_url: "http://localhost:11600/v1"}     # genre_server.py (also serves `xgrammar`)
+
+models:
+  segmentation:  {provider: local, model: "qwen3-8b-16k", temperature: 0}
+  structuring:   {provider: genre, model: "DeepSeek-R1-Distill-Qwen-1.5B", temperature: 0}
+  planning:
+    explicit:    {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+    general:     {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+  profiling:     {provider: local, model: "qwen3-8b-16k", temperature: 0}
+  guarding:      {provider: local, model: "ds-r1-1.5b-16k", temperature: 0}
+  response:      {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+
+run:
+  episodes: "hb*"          # every episode of the benchmark directory above
+  limit: null
+  workers: 1               # one local model at a time: parallel workers only queue on it
+  context: none
+  memory: "off"
+  guidelines: homebench    # homebench: no device conditions | default: as deployed
+  environment: "on"        # as the ECAI run (env_on): room environments and action effects
