@@ -6,7 +6,7 @@ Data: 2026-11-17. Autor: Coder. Surse: codul din repo (commit `22ad219c`), inreg
 (`decisions.md` D55-D61, `findings.md`, `progress.md`).
 
 Acoperire (verificata 2026-11-21): cifrele de mai jos (M3, G, H, G2 pe ECAI-400) coincid cu cele regenerate acum de `structuring_analysis.py` din `stats/` (regenerat pentru toate rularile, rezultate identice).
-Rularile ulterioare (H2, G2-M1, H2-M1 cu Qwen3-8B la structurare) nu sunt in acest document; ele sunt in `experimente_complet.md` (sectiunile 8, 12, 13), care contine si timpul si costul tuturor rularilor.
+Rularile ulterioare (H2, G2-M1, H2-M1 cu Qwen3-8B la structurare, M1-4B si G2-M1-4B cu Qwen3-4B) nu sunt in acest document; ele sunt in `experimente_complet.md` (sectiunile 8, 12, 15, 13), care contine si timpul si costul tuturor rularilor.
 
 Conventii: "slot" = un camp al JSON-ului produs de structurare. "IRI" / "CURIE" = numele unui lucru din ontologie scris cu
 prefix (`homeont:Foyer`, `saref:SetAbsoluteLevelCommand`). "Episod" = o cerere din ECAI-400. "Parte" = o
