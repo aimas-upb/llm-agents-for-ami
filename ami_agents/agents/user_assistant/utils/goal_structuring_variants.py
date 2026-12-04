@@ -10,7 +10,8 @@ mechanism, and the `doc` of each axis below for what its options receive and ret
     constraint   whether the reply is schema-constrained  none (default) | schema
     decoding     how the reply's tokens are chosen        free (default) | iri_trie | genre
                                                           | iri_trie_v2 | genre_v2
-    repair       what is fixed in the parsed reply        none (default) | class_names
+                                                          | xgrammar | xgrammar_v2
+    repair      what is fixed in the parsed reply        none (default) | class_names
 
 With every axis at its default the call is the one structuring always made, byte for
 byte. The harness's experiment arms are combinations (`tests/homebench/variants/`):
@@ -29,6 +30,12 @@ byte. The harness's experiment arms are combinations (`tests/homebench/variants/
     H2           decoding: genre_v2     (H, and no `null` exit for a device slot, JSON
                                          keys held to the free answer's, the same
                                          abstention, a cut thinking closed)
+    X            decoding: xgrammar   (the home's names and the reply's JSON shape as one
+                                       context-free grammar, run by XGrammar's engine:
+                                       `xgrammar_decoding.py`; prototype, see
+                                       `work/reports/xgrammar_analiza.md`)
+    X2           decoding: xgrammar_v2  (X, and a device the room lacks is reported missing,
+                                         not replaced: `abstention.overlay`, as G2 / H2)
 
 Versions of the prompt. The structuring prompt is the rules (what to fill, from what),
 the guide to the context's format, and the context. The rules were written for the
@@ -389,6 +396,57 @@ async def genre_decoding(llm_cfg: Any, messages: List[Dict[str, str]],
         raise ValueError("decoding=genre: the endpoint returned no `genre` record; it "
                          "must be tests/simuhome/bench/genre_server.py")
     return DecodedReply(response.choices[0].message.content or "", record)
+
+
+@DECODING.option("xgrammar")
+async def xgrammar_decoding(llm_cfg: Any, messages: List[Dict[str, str]],
+                            kwargs: Dict[str, Any], context: GoalContext) -> DecodedReply:
+    """XGrammar decoding: the answer is generated greedily under a context-free grammar
+    of the home, whose names are conditioned on each other (a device of the written
+    room, an action of the written device) and whose JSON shape is fixed
+    (`utils/xgrammar_decoding.py`).
+
+    The same constraint as `genre`'s trie and JSON automaton written as one grammar, and
+    run by XGrammar's engine (a token-mask cache per automaton state) instead of a Python
+    walk of the vocabulary. The thinking is free, as in `genre`. The endpoint must be
+    `tests/simuhome/bench/genre_server.py` with the model on a GPU; it reads `xgrammar` in
+    the request body. The record is the server's: the free answer of the same thinking,
+    the slots the grammar changed, the grammar's size and the compile and mask times."""
+    return await _xgrammar_call("xgrammar", llm_cfg, messages, kwargs, context, {})
+
+
+async def _xgrammar_call(name: str, llm_cfg: Any, messages: List[Dict[str, str]],
+                         kwargs: Dict[str, Any], context: GoalContext,
+                         rules: Dict[str, Any]) -> DecodedReply:
+    """The request of both XGrammar options: the home's structured context and the
+    ``rules`` the option switches on, to `genre_server.py`; the server's record back."""
+    if "response_format" in kwargs:
+        raise ValueError(f"decoding={name} cannot be combined with a response_format "
+                         "(constraint=schema)")
+    data = context.require_data(f"decoding={name}")
+    response = await llm_cfg.client.chat.completions.create(
+        model=llm_cfg.model, messages=messages,
+        extra_body={"xgrammar": {"data": data, **rules}}, **kwargs)
+    record = getattr(response, "xgrammar", None)
+    if record is None:
+        raise ValueError(f"decoding={name}: the endpoint returned no `xgrammar` record; "
+                         "it must be tests/simuhome/bench/genre_server.py")
+    return DecodedReply(response.choices[0].message.content or "", record)
+
+
+@DECODING.option("xgrammar_v2")
+async def xgrammar_v2_decoding(llm_cfg: Any, messages: List[Dict[str, str]],
+                               kwargs: Dict[str, Any],
+                               context: GoalContext) -> DecodedReply:
+    """`xgrammar` with abstention, as `genre_v2` is to `genre`: a device kind of the
+    ontology the room does not have, read from the free answer of the same thinking, turns
+    that goal of the answer into one about the missing device (`unmatched_device`), which
+    the pipeline answers with "I can't find the X" (`utils/abstention.py`, the server
+    applies `abstention.overlay`). The thinking cut at the token cap is always closed and
+    answered from (v2's `close_thinking`), as `xgrammar` already does. The grammar's JSON
+    keys need no rule: they are in the grammar."""
+    return await _xgrammar_call("xgrammar_v2", llm_cfg, messages, kwargs, context,
+                                {"abstain": True})
 
 
 @DECODING.option("iri_trie_v2")

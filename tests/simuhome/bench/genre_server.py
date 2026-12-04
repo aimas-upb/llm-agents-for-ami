@@ -14,7 +14,16 @@ step. Ollama shows 20 tokens per step, so `decoding: iri_trie` emulates the cons
 `close_thinking`, set by `decoding: genre_v2`; see `utils/genre_decoding.py` and
 `utils/abstention.py`): each is off unless the request asks for it.
 
-A request without `genre` is one free greedy completion (the control on this backend).
+A request with `xgrammar` (`{"data": <goal context data>}`, from the `xgrammar` option of
+`goal_structuring_variants.py`) decodes the thinking the same way and the answer greedily
+under a context-free grammar of the home (`utils/xgrammar_decoding.py`), compiled once
+per home by XGrammar (needs `pip install xgrammar`; github.com/mlc-ai/xgrammar). It
+replaces what `genre` does with a trie, a JSON automaton and the rules of v2 by one
+grammar; the reply carries the free answer of the same thinking, what the grammar
+changed, and the compile and mask times.
+
+A request without `genre` or `xgrammar` is one free greedy completion (the control on
+this backend).
 A request with `genre` (`{"data": <goal context data>}`, from the `genre` option of
 `goal_structuring_variants.py`) is decoded as above; the reply also carries the free
 greedy answer from the same thinking, and what the constraint changed.
@@ -39,7 +48,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 from transformers import (
@@ -180,23 +189,79 @@ class GenreProcessor(LogitsProcessor):
             self._keep(row, keep)
 
 
+def _mask_backend() -> str:
+    """XGrammar's mask kernel for this machine: its own choice (`auto`: Triton or CUDA on
+    a GPU) where Triton is installed, else the plain torch one (Windows has no Triton)."""
+    try:
+        import triton  # noqa: F401
+    except ImportError:
+        return "torch_native"
+    return "auto"
+
+
+class XGrammarMask(LogitsProcessor):
+    """XGrammar's grammar matcher applied to the logits of one greedy generation: the
+    token chosen at the last step is accepted, the matcher fills the bitmask of the next
+    step, and the bitmask is applied to the scores (what `xgrammar.contrib.hf` does, with
+    the kernel chosen by `_mask_backend` and the time spent counted: what the grammar
+    costs per answer, against `GenreProcessor`'s Python walk of the vocabulary).
+
+    One instance per `generate()` call, batch of one. The time counted is the matcher and
+    the mask, not the wait for the model: reading the last token synchronises with the GPU,
+    and that wait is outside the timer."""
+
+    def __init__(self, compiled: Any, vocab_size: int, backend: str) -> None:
+        import xgrammar as xgr
+        self.xgr, self.backend = xgr, backend
+        self.matcher = xgr.GrammarMatcher(compiled)
+        self.bitmask = xgr.allocate_token_bitmask(1, vocab_size)
+        self.prefilled = False  # the first call is the prompt: no token to accept yet
+        self.seconds = 0.0      # in the matcher and the mask
+        self.steps = 0          # rows masked
+
+    def __call__(self, input_ids: torch.LongTensor,
+                 scores: torch.FloatTensor) -> torch.FloatTensor:
+        # 1. The token chosen at the last step (the read waits for the model).
+        last = int(input_ids[0, -1]) if self.prefilled else None
+        started = time.perf_counter()
+        self.prefilled = True
+        # 2. The matcher moves on; once it has ended only the stop token remains.
+        if last is not None and not self.matcher.is_terminated():
+            if not self.matcher.accept_token(last):
+                raise RuntimeError(f"token {last} is outside the grammar")
+        if not self.matcher.is_terminated():
+            self.matcher.fill_next_token_bitmask(self.bitmask, 0)
+            self.xgr.apply_token_bitmask_inplace(
+                scores, self.bitmask.to(scores.device), backend=self.backend)
+        self.seconds += time.perf_counter() - started
+        self.steps += 1
+        return scores
+
+
 class GenreModel:
-    """The model, its tokenizer and the token trie, and the two ways to complete."""
+    """The model, its tokenizer and the token trie, and the ways to complete: free,
+    GENRE (`genre`), and XGrammar (`xgrammar`)."""
 
     # Output cap of a request that sets none (the thinking's cap): `--max-tokens`.
     default_max_tokens: int = DEFAULT_MAX_TOKENS
+    # Where the model and its inputs live (`--device`).
+    device: str = "cuda"
 
     def __init__(self, model_dir: str, beams: int, answer_max: int,
                  length_penalty: float = DEFAULT_LENGTH_PENALTY,
-                 max_tokens: int = DEFAULT_MAX_TOKENS) -> None:
+                 max_tokens: int = DEFAULT_MAX_TOKENS, device: str = "cuda") -> None:
         self.beams, self.answer_max = beams, answer_max
         self.length_penalty = length_penalty
         self.default_max_tokens = max_tokens
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="genre-model")
+        self.device = device
+        self._compiler: Any = None                   # xgrammar's, built on first use
+        self._grammars: Dict[str, Any] = {}          # compiled grammar by home
         started = time.time()
         self.tokenizer = AutoTokenizer.from_pretrained(model_dir)
         self.model = AutoModelForCausalLM.from_pretrained(
-            model_dir, dtype=torch.bfloat16).to("cuda").eval()
+            model_dir, dtype=torch.bfloat16 if device == "cuda" else torch.float32
+        ).to(device).eval()
         logger.info("model loaded in %.0f s", time.time() - started)
         self.tokens = self._token_trie()
 
@@ -237,16 +302,18 @@ class GenreModel:
         return self.worker.submit(self._complete, body).result()
 
     def _complete(self, body: Dict[str, Any]) -> Dict[str, Any]:
-        genre = body.get("genre")
+        genre, xgrammar = body.get("genre"), body.get("xgrammar")
         max_tokens = (body.get("max_tokens") or body.get("max_completion_tokens")
                       or self.default_max_tokens)
         prompt = self.tokenizer.apply_chat_template(
             body["messages"], add_generation_prompt=True, tokenize=False)
         ids = self.tokenizer(prompt, return_tensors="pt",
-                             add_special_tokens=False).input_ids.to("cuda")
+                             add_special_tokens=False).input_ids.to(self.device)
         with torch.inference_mode():
             if genre:
                 return self._genre(body, ids, int(max_tokens), genre)
+            if xgrammar:
+                return self._xgrammar(body, ids, int(max_tokens), xgrammar)
             started = time.time()
             new = self._generate(ids, max_new_tokens=int(max_tokens))
             return self._reply(body, ids, self._split(self._text(new)), new.shape[0],
@@ -335,10 +402,96 @@ class GenreModel:
         return self._reply(body, ids, parts,
                            thought.shape[0] + answer.shape[0], record, record)
 
+    def _compiled_grammar(self, data: Dict[str, Any]) -> Tuple[Any, Any, float]:
+        """The XGrammar-compiled grammar of the home ``data``, the `GoalGrammar` it was
+        built from, and the seconds it took (0.0 when this home was compiled before: the
+        same home is asked for once per goal, and the grammar depends on the home only)."""
+        import xgrammar as xgr       # only an `xgrammar` request needs the engine
+
+        from ami_agents.agents.user_assistant.utils.xgrammar_decoding import goal_grammar
+
+        # 1. The compiler holds the vocabulary's automaton cache: one per server.
+        if self._compiler is None:
+            info = xgr.TokenizerInfo.from_huggingface(
+                self.tokenizer, vocab_size=self.model.config.vocab_size,
+                stop_token_ids=self._eos_ids())
+            self._compiler = xgr.GrammarCompiler(info)
+        # 2. The grammar of this home, compiled once.
+        key = json.dumps(data, sort_keys=True)
+        if key not in self._grammars:
+            started = time.time()
+            grammar = goal_grammar(data)
+            self._grammars[key] = (self._compiler.compile_grammar(grammar.ebnf), grammar)
+            return (*self._grammars[key], round(time.time() - started, 3))
+        return (*self._grammars[key], 0.0)
+
+    def _xgrammar(self, body: Dict[str, Any], ids: torch.Tensor, max_tokens: int,
+                  request: Dict[str, Any]) -> Dict[str, Any]:
+        """A request with `xgrammar` (`decoding: xgrammar`): the thinking is decoded
+        freely up to `</think>` (a thinking cut at the token cap is closed where it stands),
+        then the answer greedily under the home's grammar (`utils/xgrammar_decoding.py`)
+        through XGrammar's logits processor. The reply also carries the free answer from
+        the same thinking and the slots the grammar changed in it."""
+        times: Dict[str, float] = {}
+        # 1. The thinking, free, up to </think>.
+        started = time.time()
+        thought = self._generate(
+            ids, max_new_tokens=max_tokens, stopping_criteria=StoppingCriteriaList(
+                [ThinkEnd(self.tokenizer, ids.shape[1])]))
+        times["thinking"] = round(time.time() - started, 2)
+        text, closed = self._text(thought), False
+        if THINK_END not in text:
+            thought = self._close_thinking(thought)
+            text, closed = self._text(thought), True
+        prefix = torch.cat([ids, thought.unsqueeze(0)], dim=1)
+        # 2. The answer as the model writes it freely (the comparison).
+        started = time.time()
+        free = self._generate(prefix, max_new_tokens=self.answer_max)
+        times["free"] = round(time.time() - started, 2)
+        # 3. The grammar of the home, and the answer under it.
+        compiled, grammar, times["compile"] = self._compiled_grammar(request["data"])
+        processor = XGrammarMask(compiled, self.model.config.vocab_size, _mask_backend())
+        started = time.time()
+        answer = self._generate(prefix, max_new_tokens=self.answer_max,
+                                logits_processor=LogitsProcessorList([processor]))
+        times["xgrammar"] = round(time.time() - started, 2)
+        times["mask"] = round(processor.seconds, 3)
+        logger.info("xgrammar request: prompt %d tokens, thinking %d, free %d, answer %d; "
+                    "compile %.2f s, mask %.2f s over %d steps",
+                    ids.shape[1], thought.shape[0], free.shape[0], answer.shape[0],
+                    times["compile"], processor.seconds, processor.steps)
+        free_text, answer_text = self._text(free), self._text(answer)
+        # 4. With `abstain` (`xgrammar_v2`), a device the room lacks is reported, read from
+        #    what the free answer of the same thinking named (as `genre_v2` does): the
+        #    grammar alone would put the room's nearest device in its place.
+        abstained: List[Any] = []
+        if request.get("abstain"):
+            from ami_agents.agents.user_assistant.utils.goal_context import vocabulary
+            from ami_agents.agents.user_assistant.utils.iri_trie import iri_paths
+
+            answer_text, abstained = overlay(free_text, answer_text,
+                                             iri_paths(request["data"]),
+                                             vocabulary(request["data"]))
+        record = {
+            "option": "xgrammar", "backend": "transformers",
+            "abstain": bool(request.get("abstain")), "abstained": abstained,
+            "thinking_tokens": int(thought.shape[0]),
+            "answer_tokens": int(answer.shape[0]),
+            "free_answer_tokens": int(free.shape[0]),
+            "masked_steps": processor.steps, "thinking_closed": closed,
+            "grammar": {"rules": grammar.rules, "rows": grammar.rows,
+                        "chars": len(grammar.ebnf)},
+            "free_answer": free_text, "answer": answer_text,
+            "changed": changed_slots(free_text, answer_text), "seconds": times}
+        parts = {"thinking": text.partition(THINK_END)[0], "content": answer_text}
+        return self._reply(body, ids, parts, thought.shape[0] + answer.shape[0],
+                           record, None, xgrammar=record)
+
     @staticmethod
     def _reply(body: Dict[str, Any], ids: torch.Tensor, parts: Dict[str, str],
                new_tokens: int, timing: Dict[str, Any],
-               genre: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+               genre: Optional[Dict[str, Any]],
+               xgrammar: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """The OpenAI chat completion; the thinking in `reasoning`, as Ollama does."""
         out = {
             "id": f"chatcmpl-{uuid.uuid4().hex[:12]}", "object": "chat.completion",
@@ -352,6 +505,8 @@ class GenreModel:
             "timing": timing}
         if genre is not None:
             out["genre"] = genre
+        if xgrammar is not None:
+            out["xgrammar"] = xgrammar
         return out
 
 
@@ -403,11 +558,12 @@ def main(argv: Optional[List[str]] = None) -> None:
                         help="cap of the thinking when a request sets none")
     parser.add_argument("--length-penalty", type=float,
                         default=DEFAULT_LENGTH_PENALTY)
+    parser.add_argument("--device", default="cuda", help="where the model runs")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     model = GenreModel(args.model_dir, args.num_beams, args.answer_max,
-                       args.length_penalty, args.max_tokens)
+                       args.length_penalty, args.max_tokens, args.device)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(model))
     logger.info("serving on %s:%d (beams %d)", args.host, args.port, args.num_beams)
     server.serve_forever()

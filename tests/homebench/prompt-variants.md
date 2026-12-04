@@ -49,6 +49,8 @@ Properties that matter for experiments:
 | `decoding` | `free` | `genre` | GENRE itself: the structuring model runs in-process (Hugging Face, `tests/simuhome/bench/genre_server.py`), the logits of the whole vocabulary are masked at every step to the tokens that keep a value inside its trie, and the answer is decoded by beam search. Needs that server as the structuring provider. Not with `constraint: schema`. See H |
 | `decoding` | `free` | `iri_trie_v2` | `iri_trie` plus abstention: an `artifact_class` that is a device family of the ontology the room does not have is not replaced by the room's nearest device; its goal becomes one about the missing device (`unmatched_device`, the IRI slots null), which the pipeline answers with "I can't find the X" (`utils/abstention.py`). Arm G2 |
 | `decoding` | `free` | `genre_v2` | `genre` plus four rules in `genre_server.py`: no `null` for a room, device or action slot the home has values for; a JSON key stays one the free answer wrote; the same abstention, read from the free answer of the same thinking; a thinking cut at the token cap is closed and answered from, not an error. Arm H2 |
+| `decoding` | `free` | `xgrammar` | (prototype, arm X) the answer decoded greedily under a context-free grammar of the home, run by XGrammar (Dong et al., MLSys 2025): the reply's JSON shape is fixed, and the slots that name something of the home (room, device class and name, action class and name, parameter) are conditioned on each other as paths of the home, so a device of another room or an action of another device is not a continuation. Thinking free, as in `genre`. Needs `genre_server.py` (`pip install xgrammar`). Simple structure only: a dependency or ambiguous reply is valid JSON and nothing more. See `work/reports/xgrammar_analiza.md` |
+| `decoding` | `free` | `xgrammar_v2` | `xgrammar` plus abstention: a device kind the room lacks, read from the free answer of the same thinking, becomes a goal about the missing device (`unmatched_device`) through `abstention.overlay`, as `genre_v2` does. Arm X2; the M3 config is `homebench.ecai.M3.pv-xgrammar.yaml` |
 | `repair` | `none` | `class_names` | after parsing, each class slot is rewritten as the home writes it, only when exactly one class of the home has that name (prefix, case, spacing ignored) |
 
 ### Versions of the prompt
@@ -498,6 +500,130 @@ Backends differ as in H2: the control and the segmentation on Ollama (quantised)
 structuring of H2-M1 on Hugging Face (bf16). The control M1 had the 180 s timeout on every
 request, and its 71 failed calls were timeouts of Ollama's thinking; G2-M1 keeps 180 s
 (same as the control), H2-M1 does not (1500), so its infra episodes will be fewer.
+
+### M1-4B and G2-M1-4B: Qwen3-4B at structuring
+
+Files `variants/homebench.ecai.M1-4B.yaml` (nothing set; the control) and
+`variants/homebench.ecai.M1-4B.pv-trie-v2.yaml` (`decoding: iri_trie_v2`). Both are M1 with
+`qwen3-4b-16k` (`Modelfile.qwen3-4b-16k`, a 16k-context copy of `qwen3:4b`) in place of
+Qwen3-8B at structuring; segmentation, profiling, planning, guarding and the answer are M1's.
+They place Qwen3-4B against Qwen3-8B (M1) and DeepSeek-R1-Distill-Qwen-7B (M3) at the same
+step, and ask whether the trie with abstention helps a small model. Run on fep as jobs
+303977 and 303978 (same node, same start, commit `577e8980`, `WORKERS=1`), 5 h 19 min and
+5 h 29 min.
+
+Measured on the 400 (report `work/reports/experimente_complet.md`, section 15; infra
+episodes left out, 397 scored in each):
+
+| run | pass | 95% (Wilson) |
+|---|---|---|
+| M1-4B | 266 = 67.0% | 62-71 |
+| G2-M1-4B | 263 = 66.2% | 61-71 |
+| M1 (Qwen3-8B, laptop) / G2-M1 (Qwen3-8B, fep) | 72.7% / 76.3% | 68-77 / 72-80 |
+| M3 (DeepSeek-R1-7B) / G2 (same, trie v2) | 22.6% / 43.8% | 19-27 / 39-49 |
+
+- The trie does nothing detectable at 4B: M1-4B to G2-M1-4B, 12 gained / 15 lost
+  (p = 0.70); 87 slots changed against 168 at 8B and 1932 at DeepSeek.
+- The 4B model's losses against 8B are mostly one code, `struct_false_clarify_attribute`
+  ("The X has no *by 2 levels* setting"): 118 parts in 98 episodes (M1: 10), 113 of them on
+  relative requests that are feasible. The cause is not established (the prompt text and the
+  code that words the question were not read for this); one episode read in full shows the
+  goal marked `incomplete` with no `target_value_determined`.
+- Structuring writes about 10.5k output tokens per episode at 4B against 2.3k at 8B, and an
+  episode takes 47-48 s against 29 s for G2-M1 (different node, two jobs at once on it).
+
+The clean pair is M1-4B to G2-M1-4B; M1 ran on the laptop with another commit, so M1 to
+M1-4B mixes the model with the machine. (Added later: M1 was rerun on fep with this commit,
+job 304386, node `wn12`, 3 h 10 min: 294 of 394 = 74.6%, against 72.7% on the laptop (33
+gained / 26 lost, p = 0.44). M1-fep to M1-4B is 31 gained / 62 lost, p = 0.002, so the 4B
+gap to 8B holds with a clean control; M1-fep to G2-M1 is 31 / 24, p = 0.42. Report section
+17.)
+
+### M1-gemma1B and M1-dsr15B, each with `iri_trie_v2`: the two smaller models
+
+Files `variants/homebench.ecai.M1-gemma1B.yaml` / `.pv-trie-v2.yaml` (Gemma 3 1B,
+`gemma3-1b-16k`) and `variants/homebench.ecai.M1-dsr15B.yaml` / `.pv-trie-v2.yaml`
+(DeepSeek-R1-Distill-Qwen-1.5B, `ds-r1-1.5b-16k`). Same construction as M1-4B: M1 with the
+structuring model replaced, nothing else (profiling stays Qwen3-8B, as in M1-4B, not
+DeepSeek-7B as in M3), so each model has a clean free / trie pair and sits beside Qwen3-8B
+(M1), Qwen3-4B (M1-4B) and DeepSeek-R1-7B (M3 / G2). No run on the 400 exists yet.
+
+Checked here (laptop, Ollama 0.40.12), not assumed:
+
+- Both configs load in the harness (`--dry-run`) with the intended model and decoding.
+- Gemma 3 1B has no thinking: it answers in a ```json fence, `message.reasoning` is empty,
+  so the trie prefills the reply with no `<think>` head. Ollama continues the prefilled
+  assistant message (`{"room": "` -> `kitchen`) and returns 20 `top_logprobs`.
+- A smoke of `M1-gemma1B.pv-trie-v2` through the harness (`--episodes "hb1_*" --limit 6`, 12
+  episodes, `--no-judge`, output outside the repo) ran to the end with no infra episode: 5 of
+  12 passed (feasible 2/6, infeasible 3/6), and the records hold trie interventions
+  (`store room` -> `homeont:StoreRoom`). Twelve episodes say the arm runs, not how good it is.
+- Not checked: the DeepSeek-1.5B arms were not run (the prefill probe returned a token with
+  `top_logprobs` as for the 7B, nothing more); the Gemma control `M1-gemma1B` was only dry-run.
+
+To run on fep, the commands are in each file's header (`sbatch ... slurm_harness.sbatch`,
+`WORKERS=1`).
+
+### M1-gemma4B and G2-M1-gemma4B: Gemma 3 4B at structuring
+
+Files `variants/homebench.ecai.M1-gemma4B.yaml` (nothing set; the control) and
+`variants/homebench.ecai.M1-gemma4B.pv-trie-v2.yaml` (`decoding: iri_trie_v2`). Both are M1
+with `gemma3-4b-16k` (`Modelfile.gemma3-4b-16k`, a 16k-context copy of `gemma3:4b`, also in
+`setup.ps1`) in place of Qwen3-8B at structuring, as M1-4B did for Qwen3-4B. Motive: Gemma 3
+1B looked too small for structuring, and Gemma 3 has no 7B/8B (sizes 1B, 4B, 12B, 27B), so 4B
+is the same size as M1-4B with a non-reasoning model.
+
+Run on fep as jobs 304621 (control) and 304622 (trie), same node (`ucsc-precis-h200-wn17`),
+same start, `WORKERS=1`, commit `577e8980` plus these four uncommitted files copied with
+`scp` (the model was pulled and created on fep with the bundle's `ollama`, into
+`~/ollama_models`). Checked at the start, not assumed:
+
+- `--dry-run` of both configs: `structuring gemma3-4b-16k`, decoding `free` / `iri_trie_v2`.
+- Ollama on the node found the H200 (`library=CUDA`); all seven roles resolved to the job's
+  server; the first 16 episodes of each job ran with no infra failure and an empty `.err`.
+- The trie job's records hold trie interventions for Gemma 3 4B (`how: trie`, `candidates`,
+  `abstain`), so `top_logprobs` come back and the prefill is continued, as for the 1B.
+
+Both jobs ended `COMPLETED` (exit 0:0), 1 h 16 min 38 s and 1 h 26 min 29 s. Measured on the
+400 (report `work/reports/experimente_complet.md`, section 16; infra episodes left out, 397
+scored in each; the same three episodes failed on a segmentation timeout as in M1-4B):
+
+| run | pass | 95% (Wilson) |
+|---|---|---|
+| M1-gemma4B | 141 = 35.5% | 31-40 |
+| G2-M1-gemma4B | 195 = 49.1% | 44-54 |
+| M1-4B / G2-M1-4B (Qwen3-4B) | 67.0% / 66.2% | 62-71 / 61-71 |
+| M3 (DeepSeek-R1-7B) / G2 (same, trie v2) | 22.6% / 43.8% | 19-27 / 39-49 |
+
+- The trie helps here: M1-gemma4B to G2-M1-gemma4B, 81 gained / 27 lost (p < 0.001), against
+  12 / 15 at Qwen3-4B and 42 / 28 at Qwen3-8B. Feasible parts go up (hb1 feasible 30.7% to
+  63.2%) and infeasible ones down (hb1 infeasible 90.7% to 74.4%).
+- The reason is notation: the control writes a name in `parameter_name` (`level`, `interval`,
+  `intensity`, ...) where `NA` is expected in 468 of 962 goals, `struct_parameter_name` is 179
+  parts and the planner answers "impossible"; with the trie it is 0. 69 of the 81 gained
+  episodes had that code in the control (without them 12 gained / 27 lost; the split was made
+  after seeing the results).
+- What is left is the value: `struct_wrong_value` 154 / 162 parts, about half of them a
+  negative number (the change written as the target); the trie does not touch it.
+- Fastest runs of the report: 10.5 s (control) and 12.0 s (trie) per episode, against 47-48 s
+  at Qwen3-4B; Gemma 3 does not think (571 / 741 output tokens at structuring per episode).
+  The trie raises the structuring calls from 2.4 to 6.0 per episode.
+
+The clean pair is M1-gemma4B to G2-M1-gemma4B (same node, same start, same commit field). The
+run.json commit is `577e8980`, but the four files above were not committed when the jobs
+started, so it does not describe the code exactly. Gemma 3 is a different family and does not
+think, so its gap to Qwen3 mixes the model with the thinking.
+
+### X: XGrammar, the home as a context-free grammar (`decoding: xgrammar`, prototype)
+
+Files `variants/homebench.ecai.M1-dsr15B.pv-xgrammar.yaml` (arm) and `variants/homebench.ecai.M1-dsr15B.hf-free.yaml` (its control: the same Hugging Face
+weights served by `genre_server.py`, decoded freely). The reply's JSON shape and the slots that name something of the home (room, device class and name, action class
+and name, parameter), conditioned on each other as paths of the home, are one EBNF grammar (`utils/xgrammar_decoding.py`), run by XGrammar's logits mask
+(Dong et al., MLSys 2025) with the thinking free and the answer greedy. A dependency or ambiguous reply is valid JSON only. Needs `pip install xgrammar` and the server.
+
+Checked: 8 unit tests; one episode end to end; 10 ECAI-400 episodes on DeepSeek-R1-Distill-Qwen-1.5B (laptop GPU): both arms 2/10, the grammar changed 57 slots in
+14 of 17 calls (mostly notation, also wrong substitutions: a curtain became a dehumidifier). Not checked: the 400, a 7B model, Linux/fep, abstention (the prototype has none).
+Analysis, costs (compile 0.2 s, 0.25 ms per step on CPU against GENRE's 5-9 ms) and next steps: `work/reports/xgrammar_analiza.md`.
 
 ## 4. Protocol
 

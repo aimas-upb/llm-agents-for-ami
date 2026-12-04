@@ -1,0 +1,45 @@
+# Config M1-4B of the local-model grid on SimuHome, on the GPU node: structuring decoded under a grammar by XGrammar, with abstention (arm X2).
+# The three arms (fep.M1-4B.yaml, fep.M1-4B.pv-trie-v2.yaml, fep.M1-4B.pv-xgrammar-v2.yaml) differ
+# only in the structuring decoding (and, for xgrammar, its server), so a difference in the scores is the
+# arm's. Models, as the HomeBench M1-4B split but with fep.M3.yaml's run block, caps and judge:
+#   segmentation   Qwen3-8B            structuring   Qwen3-4B (the arms' variable)
+#   profiling      Qwen3-8B            guarding      DeepSeek-R1-Distill-Qwen-1.5B (gemma3:1b is not on fep)
+#   planning (+ response)  Qwen2.5-Coder-7B-Instruct
+# The plain Ollama tags, as fep.M3.yaml (SimuHome's structuring prompts reach 21k tokens; see its header).
+# Controls on the same benchmark with DeepSeek-R1-7B at structuring: fep.M3.yaml, fep.M3.pv-trie-v2.yaml.
+# Structuring is Qwen3-4B served by genre_server.py from the Hugging Face weights (bf16, as H2-M1 / X2); thinking free, answer
+# greedy under the grammar of the home (utils/xgrammar_decoding.py). The weights are fetched to the node by the sbatch:
+#
+#   sbatch --export=ALL,REPO=$HOME/llm-agents-for-ami-xgr,VARIANT=tests/simuhome/bench/variants/fep.M1-4B.pv-xgrammar-v2.yaml,ATTEMPT=simuhome-m1-4b-xgrammar-v2,GENRE_MODEL_DIR=/tmp/hf_Qwen3-4B,GENRE_HF_REPO=Qwen/Qwen3-4B,GENRE_MAX_TOKENS=10240,BENCH_REQUEST_TIMEOUT=1500 \
+#          tests/simuhome/bench/slurm_harness.sbatch
+name: fep-M1-4B-pv-xgrammar-v2
+
+providers:
+  local:  {base_url: "http://localhost:11434/v1"}
+  genre:  {base_url: "http://localhost:11600/v1"}     # genre_server.py (rewritten per job)
+  openai: {api_key_env: OPENAI_API_KEY}
+
+models:
+  segmentation:  {provider: local, model: "qwen3:8b", temperature: 0, max_tokens: 8192}
+  structuring:   {provider: genre, model: "Qwen3-4B", temperature: 0, max_tokens: 8192}
+  planning:
+    explicit:    {provider: local, model: "qwen2.5-coder:7b-instruct", temperature: 0, max_tokens: 4096}
+    general:     {provider: local, model: "qwen2.5-coder:7b-instruct", temperature: 0, max_tokens: 4096}
+  profiling:     {provider: local, model: "qwen3:8b", temperature: 0, max_tokens: 4096}
+  guarding:      {provider: local, model: "erwan2/DeepSeek-R1-Distill-Qwen-1.5B:latest", temperature: 0, max_tokens: 4096}
+  response:      {provider: local, model: "qwen2.5-coder:7b-instruct", temperature: 0, max_tokens: 1024}
+  judge:         {provider: openai, model: gpt-4o-mini, temperature: 0.5}
+
+run:
+  episodes: "qt*"
+  limit: null
+  workers: 4
+  context: prepend        # as the gpt-6-luna reference run
+  memory: "off"
+
+# How structuring builds its prompt (ami_agents/shared/utils/prompt_variants.py):
+prompt_variants:
+  structuring: {decoding: xgrammar_v2}
+
+evaluate:
+  judge: true

@@ -1,0 +1,50 @@
+# HomeBench harness config, ECAI-400 on local models: M1-dsr15B with structuring decoded under a
+# context-free grammar by XGrammar (experiment arm X, a prototype; the control is
+# homebench.ecai.M1-dsr15B.yaml, nothing set; the trie arm on the same model is
+# homebench.ecai.M1-dsr15B.pv-trie-v2.yaml):
+#   prompt_variants.structuring   decoding: xgrammar
+#
+# The structuring model is served by genre_server.py from the Hugging Face weights of
+# DeepSeek-R1-Distill-Qwen-1.5B (bf16, `deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B`); the thinking is
+# decoded freely, the answer greedily under the grammar of the home (utils/xgrammar_decoding.py).
+# The control and the other steps use the Ollama copies, as in H2.
+#
+# Everything else is M1-dsr15B's, so a difference in the results is the variant's (and, since the
+# weights are the Hugging Face ones, the backend's: the reply carries the free answer of the same
+# thinking, so the effect of the grammar alone is `decoding.changed` of each record).
+#
+#   python -m tests.simuhome.bench.genre_server --model-dir <dir of DeepSeek-R1-Distill-Qwen-1.5B>
+#   conda run -n ami-agents python -m tests.simuhome.bench.harness \
+#       --config tests/homebench/variants/homebench.ecai.M1-dsr15B.pv-xgrammar.yaml --dry-run
+#
+# See tests/homebench/prompt-variants.md (arm X) and work/reports/xgrammar_analiza.md.
+
+suite: homebench
+benchmark: tests/homebench/ecai400   # the 400 ECAI episodes, corrections applied
+
+providers:
+  local: {base_url: "http://localhost:11434/v1"}     # Ollama; the planner needs tool calling
+  genre: {base_url: "http://localhost:11600/v1"}     # genre_server.py (also serves `xgrammar`)
+
+models:
+  segmentation:  {provider: local, model: "qwen3-8b-16k", temperature: 0}
+  structuring:   {provider: genre, model: "DeepSeek-R1-Distill-Qwen-1.5B", temperature: 0}
+  planning:
+    explicit:    {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+    general:     {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+  profiling:     {provider: local, model: "qwen3-8b-16k", temperature: 0}
+  guarding:      {provider: local, model: "ds-r1-1.5b-16k", temperature: 0}
+  response:      {provider: local, model: "qwen2.5-coder-7b-16k", temperature: 0}
+
+run:
+  episodes: "hb*"          # every episode of the benchmark directory above
+  limit: null
+  workers: 1               # one local model at a time: parallel workers only queue on it
+  context: none
+  memory: "off"
+  guidelines: homebench    # homebench: no device conditions | default: as deployed
+  environment: "on"        # as the ECAI run (env_on): room environments and action effects
+
+# How structuring builds its prompt (ami_agents/shared/utils/prompt_variants.py):
+prompt_variants:
+  structuring: {decoding: xgrammar}
