@@ -13,6 +13,7 @@
 import { details, fill, h, note, table } from "./dom.js";
 import { svgEl } from "./graphexport.js";
 import { glossaryButton } from "./glossary.js";
+import { FAMILY_NAMES, valueLabel } from "./names.js";
 import { FLAG_WORDS, SUITES, SUITE_LABEL, catalogFilter, facetCounts, fmtCi, fmtN, fmtPct, groupBySuite } from "./metricsfmt.js";
 
 /** The dimensions always visible as filters; the rest are behind "More dimensions". */
@@ -60,7 +61,7 @@ export function renderCatalog(root, catalog, state, hooks) {
           event.currentTarget.setAttribute("aria-pressed", String(now.has(value)));
           hooks.onState();
           drawTable();
-        } }, key === "suite" ? SUITE_LABEL[value] || value : value, h("span", { class: "dim" }, ` ${count}`));
+        }, title: value }, key === "suite" ? SUITE_LABEL[value] || value : valueLabel(key, value), h("span", { class: "dim" }, ` ${count}`));
     });
     return h("div", { class: "cf-group" }, h("span", { class: "cf-name" }, key), h("div", { class: "cf-chips" }, chips));
   };
@@ -98,15 +99,16 @@ export function renderCatalog(root, catalog, state, hooks) {
         drawSelection();
       } });
       const flags = item.flags.map((f) => h("span", { class: "badge b-warn", title: f.reason }, FLAG_WORDS[f.code] || f.code));
-      const row = [box, h("a", { href: `#/metrics/run/${item.suite}/${encodeURIComponent(item.label)}`, class: "run-link", "data-run-link": item.label,
-        onclick: (event) => { event.preventDefault(); hooks.openRun(item); } }, item.label), SUITE_LABEL[item.suite], item.family,
-      h("span", { class: "dim" }, item.description), `${item.dimensions.decoding} / ${item.dimensions["model.structuring"] || "-"} / ${item.dimensions.hardware}`,
+      const row = [box, h("span", {}, h("a", { href: `#/metrics/run/${item.suite}/${encodeURIComponent(item.label)}`, class: "run-link", "data-run-link": item.label,
+        title: item.name, onclick: (event) => { event.preventDefault(); hooks.openRun(item); } }, item.name),
+      h("div", { class: "dim run-label" }, `report label ${item.label}`)), SUITE_LABEL[item.suite], FAMILY_NAMES[item.family] || item.family,
+      h("span", { class: "dim" }, item.description),
       headlineCell(item), h("span", {}, flags)];
       row.rowClass = item.flags.length ? "row-flagged" : "";
       return row;
     });
     fill(tableBox, h("p", { class: "dim cat-count" }, `${rows.length} of ${catalog.of} runs shown`),
-      rows.length ? table(["", "run", "suite", "family", "description", "decoding / structuring model / hardware", "pass rate (95% interval, n)", "flags"], body, "tbl-catalog") : note("No run matches these filters.", "info"));
+      rows.length ? table(["", "experiment", "suite", "decoding", "description", "pass rate (95% interval, n)", "flags"], body, "tbl-catalog") : note("No run matches these filters.", "info"));
     drawSelection();
   };
   drawTable();

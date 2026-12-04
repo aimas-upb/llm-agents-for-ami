@@ -38,6 +38,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import SUITES, ViewerConfig
 from .dataset_store import dataset_status
+from .experiment_info import configuration
 from .index import (EVAL_SUFFIX, RUN_FILE, TRACE_DIR, TRACE_SUFFIX, experiment_detail,
                     list_episodes, list_experiments, resolve_run_dir,
                     summarize_run)
@@ -120,6 +121,16 @@ def create_app(config: Optional[ViewerConfig] = None) -> FastAPI:
         if detail is None:
             raise HTTPException(404, f"run {run!r} not found in suite {suite!r}")
         return detail
+
+    @app.get("/api/experiments/{suite}/{run}/config")
+    def experiment_config(suite: str, run: str) -> Dict[str, Any]:
+        """What the run ran with, in full: its readable name, four tables (pipeline models, the
+        structuring step's setup, run settings, where and when), how it differs from the nearest free
+        arm, and the whole ``run.json``."""
+        view = configuration(config, suite, run)
+        if view is None:
+            raise HTTPException(404, f"run {run!r} not found in suite {suite!r}")
+        return view
 
     # -- the episode list ----------------------------------------------------------
 

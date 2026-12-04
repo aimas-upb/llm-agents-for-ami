@@ -123,6 +123,63 @@ class TestHash:
 
 # -- the catalog -------------------------------------------------------------------------------------------------
 
+def run_of(label: str, rate: float, flags: List[str] = ()) -> Dict[str, Any]:
+    """A run of a matrix cell as the backend writes it (`pass_rate` is the stored headline cell)."""
+    return {"run": label, "short_name": f"name of {label}", "flags": [{"code": c, "reason": c} for c in flags],
+            "pass_rate": {"value": rate, "ci_low": None, "ci_high": None, "n": 10}}
+
+
+def matrix_cell(state: str, runs: List[Dict[str, Any]] = (), reason: Any = None, hidden: List[Any] = ()) -> Any:
+    """`matrixCell` of a cell of the given state."""
+    cell = {"state": state, "runs": list(runs), "reason": reason, "hidden_differences": list(hidden)}
+    return run_js("metricsfmt.js", f"m.matrixCell({json.dumps(cell)})")
+
+
+@needs_node
+class TestMatrix:
+    """How a matrix cell reads: the four states are words and classes, a rate is never an average."""
+
+    def test_a_done_cell_shows_its_rate_and_a_shared_cell_a_range_with_the_count(self) -> None:
+        one = matrix_cell("done", [run_of("a", 0.4376)])
+        assert one["text"] == "43.8%" and one["cls"] == "mx-done"
+        many = matrix_cell("done", [run_of("a", 0.4), run_of("b", 0.6), run_of("c", 0.5)])
+        assert many["text"] == "40.0% to 60.0% x3"
+        same = matrix_cell("done", [run_of("a", 0.5), run_of("b", 0.5)])
+        assert same["text"] == "50.0% x2"
+
+    def test_a_flagged_run_in_a_done_cell_is_left_out_of_the_number_and_counted(self) -> None:
+        got = matrix_cell("done", [run_of("a", 0.4), run_of("b", 0.9, ["partial"])])
+        assert got["text"] == "40.0% (+1 flagged)"
+        assert "90.0% (partial)" in got["title"] and "a [a]: 40.0%" in got["title"]
+
+    def test_a_flagged_cell_is_marked_not_comparable(self) -> None:
+        got = matrix_cell("flagged", [run_of("a", 0.75, ["different_episode_set"])])
+        assert got["text"] == "~75.0%" and got["cls"] == "mx-flagged"
+
+    def test_a_gap_and_an_impossible_cell_say_so_and_the_rule_is_in_the_title(self) -> None:
+        gap = matrix_cell("not_run")
+        assert gap["text"] == "not run" and gap["cls"] == "mx-not_run"
+        no = matrix_cell("impossible", reason="iri_trie runs on Ollama")
+        assert no["text"] == "n/a" and no["cls"] == "mx-impossible" and no["title"] == "iri_trie runs on Ollama"
+
+    def test_the_title_names_what_the_merged_runs_differ_in(self) -> None:
+        got = matrix_cell("done", [run_of("a", 0.4), run_of("b", 0.5)], hidden=[{"dimension": "hardware", "values": ["fep", "laptop"]}])
+        assert "runs merged here differ in hardware: fep, laptop" in got["title"]
+
+    def test_a_cell_with_no_stored_rate_shows_a_dash_not_a_zero(self) -> None:
+        run = run_of("a", 0.5)
+        run["pass_rate"] = None
+        assert matrix_cell("done", [run])["text"] == "-"
+
+    def test_setting_names_read_as_words_and_the_matrix_hash_round_trips(self) -> None:
+        assert run_js("metricsfmt.js", 'm.axisLabel("model.structuring")') == "structuring model"
+        assert run_js("metricsfmt.js", 'm.axisLabel("structuring_serving")') == "structuring server"
+        params = {"suite": "homebench", "rows": "model.structuring", "cols": "decoding", "f.hardware": "fep,laptop"}
+        args = json.dumps({"view": "matrix", "params": params})
+        back = run_js("metricsfmt.js", f"m.parseMetricsHash(m.metricsHash({args}))")
+        assert back["view"] == "matrix" and back["params"] == params
+
+
 ITEMS = [
     {"label": "a", "suite": "homebench", "dimensions": {"decoding": "free", "hardware": "fep"}},
     {"label": "b", "suite": "homebench", "dimensions": {"decoding": "iri_trie_v2", "hardware": "fep"}},
@@ -244,7 +301,7 @@ class TestChartLayout:
 # -- the page only reads, and only what exists ------------------------------------------------------------------
 
 METRICS_MODULES = ["metrics", "metricscatalog", "metricsrun", "metricscompare", "metricsanalyses", "metricbuild", "metrictables",
-                   "metricsfmt", "charts", "chartlayout", "glossary", "drilldown", "drawer"]
+                   "metricsfmt", "charts", "chartlayout", "glossary", "drilldown", "drawer", "metricsmatrix"]
 
 
 def test_every_metrics_module_exists_and_is_imported_by_the_page() -> None:

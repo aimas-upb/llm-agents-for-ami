@@ -197,3 +197,43 @@ export const FLAG_WORDS = { partial: "partial run", different_episode_set: "diff
 export function isFlagged(item) {
   return Boolean(item && item.flags && item.flags.length);
 }
+
+// -- the experiment matrix ------------------------------------------------------------------------------
+
+/** What each state of a matrix cell is called on the page (the backend's four states). */
+export const MATRIX_STATES = {
+  done: "done", flagged: "flagged", not_run: "not run", impossible: "impossible",
+};
+
+/** A setting as a reader names it: `model.structuring` is "structuring model", `structuring_serving` "structuring server". */
+export function axisLabel(axis) {
+  if (axis.startsWith("model.")) return `${axis.slice(6)} model`;
+  return { structuring_serving: "structuring server", query_context: "query context", hardware: "hardware" }[axis] || axis;
+}
+
+/**
+ * How one matrix cell reads: `{text, title, cls}`. A done cell shows the pass rate of its runs (the
+ * range when several runs share the cell, never an average) with the run count; a flagged cell shows
+ * the rate of its flagged runs behind a "~" (not comparable); a gap says "not run" and a forbidden
+ * cell "n/a" with the rule in the title. `cls` carries the state, so the state is never only a colour.
+ */
+export function matrixCell(cell) {
+  const runs = cell.runs || [];
+  const rateOf = (r) => (r.pass_rate && r.pass_rate.value !== null && r.pass_rate.value !== undefined ? r.pass_rate.value : null);
+  const lines = runs.map((r) => `${r.short_name || r.run} [${r.run}]: ${fmtPct(rateOf(r))}${r.flags.length ? ` (${r.flags.map((f) => f.code).join(", ")})` : ""}`);
+  if (cell.state === "impossible") return { text: "n/a", title: cell.reason || "not possible", cls: "mx-impossible" };
+  if (cell.state === "not_run") return { text: "not run", title: "allowed by the registry's rules, no run in the dataset", cls: "mx-not_run" };
+  // 1. The runs the number is about: the clean ones in a done cell, all of them in a flagged one.
+  const clean = runs.filter((r) => !r.flags.length);
+  const shown = (cell.state === "done" ? clean : runs).map(rateOf).filter((v) => v !== null);
+  const lo = Math.min(...shown);
+  const hi = Math.max(...shown);
+  const rate = !shown.length ? "-" : lo === hi ? fmtPct(lo) : `${fmtPct(lo)} to ${fmtPct(hi)}`;
+  // 2. How many runs, and how many of them are left out of the number.
+  const extra = cell.state === "done" && clean.length < runs.length ? ` (+${runs.length - clean.length} flagged)` : "";
+  const counted = cell.state === "done" ? clean.length : runs.length;
+  const count = `${counted > 1 ? ` x${counted}` : ""}${extra}`;
+  const merged = (cell.hidden_differences || []).map((d) => `${axisLabel(d.dimension)}: ${d.values.join(", ")}`);
+  const title = [...lines, merged.length ? `runs merged here differ in ${merged.join("; ")}` : null].filter(Boolean).join("\n");
+  return { text: `${cell.state === "flagged" ? "~" : ""}${rate}${count}`, title, cls: `mx-${cell.state}` };
+}

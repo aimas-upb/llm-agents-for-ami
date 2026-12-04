@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .config import SUITES, ViewerConfig
 from .dataset_store import dataset_headline
+from .experiment_info import identify
 from .families import is_repair_run, run_family
 from .jsonio import as_dict, as_list, dig, read_json
 
@@ -144,9 +145,14 @@ def summarize_run(config: ViewerConfig, suite: str, run_dir: Path) -> Dict[str, 
     mode, reason = _mode(run_json, family, len(records), len(evals))
     headline, headline_note = dataset_headline(config, suite, name)
     listed = as_list(as_dict(run_json).get("episodes"))
+    who = identify(suite, run_dir, run_json)
     return {
         "suite": suite,
         "run": name,
+        "name": who["name"],
+        "label": who["label"],
+        "kind": who["kind"],
+        "kind_note": who["note"],
         "variant_name": dig(run_json, "variant", "name"),
         "family": family,
         "repair": is_repair_run(run_json),

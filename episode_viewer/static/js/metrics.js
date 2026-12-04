@@ -6,6 +6,7 @@
  *     #/metrics                                  the run catalog (filters and the selection)
  *     #/metrics/run/homebench/G2                 one run's metrics, panel by panel
  *     #/metrics/compare?runs=G2,H2&mode=paired   the selected runs compared
+ *     #/metrics/matrix?suite=homebench&rows=...  two settings as a grid: runs done, gaps, impossible cells
  *
  * Choosing something inside a view (a filter chip, a picker, a mode) updates the hash with
  * `replaceState` (no history entry, no re-render of the whole page); opening a run or the comparison
@@ -20,8 +21,10 @@
 import { get } from "./api.js";
 import { badge, clear, fill, h, note } from "./dom.js";
 import { loadGlossary, openGlossary } from "./glossary.js";
+import { setRunNames } from "./names.js";
 import { renderCatalog } from "./metricscatalog.js";
 import { renderCompare } from "./metricscompare.js";
+import { matrixDefaults, renderMatrix } from "./metricsmatrix.js";
 import { renderRun } from "./metricsrun.js";
 import { MODES, formatMap, list, metricsHash, parseMap, parseMetricsHash } from "./metricsfmt.js";
 
@@ -31,6 +34,7 @@ const $ = (id) => document.getElementById(id);
 const mem = {
   filters: {}, selected: [],
   compare: { runs: [], mode: "side", flagged: false, baseline: {}, compared: {}, dimension: {}, baseValue: {} },
+  matrix: matrixDefaults(),
   lastHash: "#/metrics", catalog: null, status: null,
 };
 
@@ -50,6 +54,14 @@ function compareParams() {
   return { runs: c.runs, mode: c.mode, flagged: c.flagged ? "1" : null, bl: formatMap(c.baseline), cmp: formatMap(c.compared), dim: formatMap(c.dimension), bv: formatMap(c.baseValue) };
 }
 
+/** The matrix's hash parameters: the suite, the two settings and `f.<setting>=a,b` per filter. */
+function matrixParams() {
+  const m = mem.matrix;
+  const params = { suite: m.suite, rows: m.rows, cols: m.cols };
+  for (const [key, values] of Object.entries(m.filters)) if (values.length) params[`f.${key}`] = values.join(",");
+  return params;
+}
+
 /** Load the memory from a hash that carries parameters (a bare hash keeps what was remembered). */
 function loadParams(route) {
   const p = route.params;
@@ -57,6 +69,11 @@ function loadParams(route) {
     mem.filters = {};
     for (const [key, value] of Object.entries(p)) if (key.startsWith("f.")) mem.filters[key.slice(2)] = list(value);
     mem.selected = list(p.sel);
+  }
+  if (route.view === "matrix" && Object.keys(p).length) {
+    const defaults = matrixDefaults();
+    mem.matrix = { suite: p.suite || defaults.suite, rows: p.rows || defaults.rows, cols: p.cols || defaults.cols, filters: {} };
+    for (const [key, value] of Object.entries(p)) if (key.startsWith("f.")) mem.matrix.filters[key.slice(2)] = list(value);
   }
   if (route.view === "compare" && p.runs) {
     mem.compare = { runs: list(p.runs), mode: MODES.some((m) => m.id === p.mode) ? p.mode : "side", flagged: p.flagged === "1",
@@ -66,7 +83,8 @@ function loadParams(route) {
 
 /** Write the current view's state into the hash without adding a history entry or re-rendering. */
 function syncHash(view) {
-  const hash = view === "compare" ? metricsHash({ view, params: compareParams() }) : metricsHash({ view: "catalog", params: catalogParams() });
+  const hash = view === "compare" ? metricsHash({ view, params: compareParams() })
+    : view === "matrix" ? metricsHash({ view, params: matrixParams() }) : metricsHash({ view: "catalog", params: catalogParams() });
   mem.lastHash = hash;
   history.replaceState(null, "", hash);
 }
@@ -87,12 +105,13 @@ function statusLine(status) {
     status.partial_runs && status.partial_runs.length ? badge(`${status.partial_runs.length} partial runs`, "b-warn") : null);
 }
 
-/** The Runs / Compare navigation inside the tab. */
+/** The Runs / Compare / Matrix navigation inside the tab. */
 function tabNav(view) {
   const tab = (id, label, go) => h("button", { class: `tab${view === id ? " active" : ""}`, "data-metrics-tab": id, onclick: go }, label);
   return h("div", { class: "tabs metrics-tabs", role: "tablist" },
     tab("catalog", "Runs", () => { location.hash = metricsHash({ view: "catalog", params: catalogParams() }); }),
     tab("compare", `Compare${mem.compare.runs.length ? ` (${mem.compare.runs.length})` : ""}`, () => { location.hash = metricsHash({ view: "compare", params: compareParams() }); }),
+    tab("matrix", "Matrix", () => { location.hash = metricsHash({ view: "matrix", params: matrixParams() }); }),
     view === "run" ? tab("run", "One run", () => {}) : null);
 }
 
@@ -121,6 +140,7 @@ export async function showMetrics() {
   // 2. The catalog and the glossary (both small, cached by the api module).
   try {
     mem.catalog = await get("/metrics/runs");
+    setRunNames(mem.catalog.items);
     await loadGlossary();
   } catch (error) {
     clear(root).append(note(`The dataset could not be read: ${error.message}`, "bad"));
@@ -139,6 +159,8 @@ export async function showMetrics() {
       mem.compare.runs = [...new Set([label, ...mem.selected])];
       location.hash = metricsHash({ view: "compare", params: compareParams() });
     } });
+  } else if (route.view === "matrix") {
+    await renderMatrix(body, mem.catalog, mem.matrix, { onState: hooks.onState, openRun: hooks.openRun });
   } else if (route.view === "compare") {
     if (!mem.compare.runs.length) mem.compare.runs = [...mem.selected];
     renderCompare(body, mem.catalog, mem.compare, hooks);

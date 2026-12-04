@@ -32,7 +32,8 @@ The top bar switches between **Replay** (this section) and **Metrics** (the sect
 
 | Where | What |
 |---|---|
-| Left column | suite -> experiment -> episode selectors; filters for outcome, error type, score, query type and "captured prompts only"; the experiment's facts (family, model, commit, success rate, file counts) |
+| Left column | suite -> experiment -> episode selectors (an experiment is listed by its **name**, `Structuring DeepSeek-R1-7B, IRI trie v2 (fep cluster)  [G2, 400 episodes]`, grouped by decoding method; the bracket holds the report label); filters for outcome, error type, score, query type and "captured prompts only"; the experiment's card (name, report label, decoding, commit, success rate, file counts) and a **Full configuration** button |
+| Experiment configuration | what the main column shows when an experiment is chosen and no episode is open (the episode header has an "experiment configuration" button back to it): the name, what the experiment changes against the nearest free arm, four tables (models of the pipeline, the structuring step's setup, how the run was executed, where and when) and the whole `run.json` in a fold. The same view is a fold of every run page in the Metrics tab. `backend_api.md` section 2.3 |
 | Header | request, outcome, score, error type; the **re-run (not identical to the fep run)** banner; the commit badge and the **dirty worktree** badge (with the changed files); whether prompts were captured and whether the capture is complete |
 | Steps tab | the **pipeline strip** on top (below), then one card per step with its input and output as stored; segmentation intents, the plan as a **plan graph** (the tree's JSON one tab away), the executed action (url, parameters, status), the reply; the structuring panel; for captured runs the prompts and replies. Cards, outline chips and the waterfall share **one colour per kind of step**, with a legend |
 | Structuring panel | per method: trie interventions and decision trace (kept, outside the trie, forced, close, step with the top 5 candidate tokens as probability bars (20 on request) and the one taken, nearest, abstain); GENRE / XGrammar free vs constrained answer, the `changed` slots first and the rest behind "show all"; free arms; a raw-JSON fallback for an unknown method |
@@ -214,12 +215,20 @@ Every view is a link; the state (filters, selection, mode, pickers) is in the ha
 
 Filter chips by **suite** and by **dimension**, multi-select (values of one dimension are alternatives,
 dimensions combine); suite, decoding, family, hardware and structuring model are always visible, the other 15
-dimensions are under "More dimensions". One row per run: its settings, its headline pass rate with the 95%
+dimensions are under "More dimensions". One row per run, led by its **name** (the report label G2 / H2 / ... under it, and the registry's sentence): its headline pass rate with the 95%
 interval and n (the same cell as the replay's index), a mini dot-and-interval on a fixed 0-100% axis, and a
 badge when the run is **flagged** (`partial run`, `different episode set`; hover for the reason). Tick runs
 (or "Select all shown"), then **Compare selected**; a run's name opens its own view.
 
+Names and labels. The tables and the written reports key a run by its short **label**; the pages show its **name** first
+(`names.js` remembers label -> name from the catalog). Chart rows and table heads use the compact name, with the full one as
+the tooltip and the label under a table head; the chip filters say `IRI trie v2`, `fep cluster`, `HomeBench: free decoding`
+(the value in the URL stays the registry's, `decoding=iri_trie_v2`).
+
 ### 2. One run (`#/metrics/run/<suite>/<run>`)
+
+The title is the run's name with its report label; under the registry's sentence a fold, **Full configuration of this
+experiment**, opens the same view as the Replay tab's (`configpanel.js`).
 
 The panels are in the dataset's D40 order: **1 Primary score, 2 Official HomeBench metrics, 3 Part rates**
 (open), then **Cost, Decoding diagnostics, Error taxonomy** (collapsed). Each opens on its headline and keeps every
@@ -266,6 +275,24 @@ seconds on one scale; tokens, with the note that only structuring is aggregated 
 method** (a fold per method, a chart per counter section, free runs excluded), and **failures by stage and code**
 (stacked shares, plus the funnel of a chosen run), HomeBench only.
 
+### 4. Experiment matrix (`#/metrics/matrix`)
+
+Two settings of the experiment as the rows and columns of a grid (the pickers; default structuring model by
+decoding), one suite at a time (HomeBench and SimuHome are never mixed). It answers which combinations were run,
+which were not, and which cannot exist. Each cell is written, never only coloured: **done** (the pass rate, a range
+`a to b xN` when several runs share the cell, never an average), **flagged** (`~rate`: the runs are partial or on
+another episode set, not comparable), **not run** (hatched: the registry's rules allow it, no run has it) and
+**n/a** (grey: the rules forbid it, the reason is the cell's tooltip and detail). A click on a cell lists its runs
+with their intervals and a link to each run's metrics.
+
+What the grid merges is on the page under it, because a cell holds every run with its two values whatever else they
+ran with: the settings that vary but are on neither axis ("Merged in every cell"), the settings an axis value fixes
+completely ("a structuring model cannot be read apart from its profiling model"), a warning when an axis's values
+are only the ones some run has (a model nobody tried is not a row, so it cannot show as a gap) and the excluded
+folders, which have no settings and so are in no cell. A filter chip fixes a setting for every cell; the rows and
+columns stay, so a filter shows what is missing under it. The state is in the hash
+(`?suite=&rows=&cols=&f.hardware=fep`).
+
 ### Drill-down, glossary, export
 
 - **Every number shows its n** (a dot's text, a heat cell's second line, a bar's right-hand note, the n column of
@@ -306,7 +333,8 @@ Files: `metrics.js` (hash, shell, views), `metricscatalog.js`, `metricsrun.js`, 
   (`--list` shows the scenarios; the PNGs go to `episode_viewer/screenshots/`). The scenario
   `walkthrough` takes the `wt_*` shots of `work/reports/walkthrough_report.md`. The scenarios of the
   readability fixes are `slots`, `trie_candidates`, `timing`, `timing_export`, `home_rooms` and
-  `steps_colour`; they assert what they draw (rows shown, no double counting, the dining room matched,
+  `steps_colour`; the scenario `matrix` drives the experiment matrix (cell states in words, a merged cell's runs, a
+  filter that keeps the rows, swapping the axes, the SimuHome matrix, no sideways overflow); they assert what they draw (rows shown, no double counting, the dining room matched,
   six step colours, exports that parse and open). `projector` shoots one screen each at 1280x720 and
   1920x1080 and fails if the page overflows sideways (see "Projector sizes").
 - Whole viewer + trace suite (257 tests at the v2 walkthrough, 2026-11-27):

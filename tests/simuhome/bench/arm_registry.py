@@ -196,6 +196,118 @@ def expected_family(suite: str, decoding: str) -> str:
     return f"{code}-{METHOD_LABEL[method[0]]}{method[1] or ''}"
 
 
+# -- readable names --------------------------------------------------------------------------
+
+# The labels (G2, H2, X2, M3, ...) are the stable ids of the arms: they key the tables, the URLs and
+# the written reports. They say nothing to a reader who was not there when they were handed out, so
+# every arm also has a NAME, worked out from the facts the registry already holds (never typed in),
+# which the viewer shows first. A name tells the two things the study varies (what model does the
+# structuring, and how its reply is decoded) and, only when it is not the usual one, whatever else
+# makes the arm different.
+DECODING_NAMES: Dict[str, str] = {
+    "free": "free decoding", "iri_trie": "IRI trie v1", "iri_trie_v2": "IRI trie v2",
+    "genre": "GENRE v1", "genre_v2": "GENRE v2", "xgrammar": "XGrammar v1",
+    "xgrammar_v2": "XGrammar v2"}
+WHERE_NAMES: Dict[str, str] = {"fep": "fep cluster", "laptop": "laptop", "openai_api": "OpenAI API"}
+COMPACT_WHERE_NAMES: Dict[str, str] = {"fep": "fep", "laptop": "laptop", "openai_api": "OpenAI"}
+SERVING_NAMES: Dict[str, str] = {"ollama": "Ollama", "hf_bf16": "Hugging Face server (bf16)",
+                                 "openai": "OpenAI API"}
+# The names the canonical models are shown under (the Hugging Face names are long).
+SHORT_MODELS: Dict[str, str] = {
+    "DeepSeek-R1-Distill-Qwen-7B": "DeepSeek-R1-7B",
+    "DeepSeek-R1-Distill-Qwen-1.5B": "DeepSeek-R1-1.5B"}
+# The planner and response model of the arms that do not say otherwise (M1, M3, ...).
+USUAL_PLANNER = "Qwen2.5-Coder-7B"
+# The non-default values of the other structuring axes, as they read in a name.
+AXIS_NAMES: Dict[str, Dict[str, str]] = {
+    "context": {"json": "JSON context v1", "json_v2": "JSON context v2"},
+    "prompt": {"focused": "focused prompt"},
+    "constraint": {"schema": "strict JSON schema"},
+    "repair": {"class_names": "class-name repair"}}
+
+
+def short_model(model: str) -> str:
+    """A canonical model name as the arm names show it."""
+    return SHORT_MODELS.get(model, model)
+
+
+def display_name(facts: Mapping[str, Any], compact: bool = False) -> str:
+    """The readable name of an arm, from its facts (``models``, ``decoding``, ``context``,
+    ``prompt``, ``constraint``, ``repair``, ``hardware``): a registry entry, or the
+    ``dimensions`` block of a manifest entry, or `facts_from_run_json`'s answer.
+
+    ``Structuring DeepSeek-R1-7B, IRI trie v2 (fep cluster)``; ``All steps gpt-5-mini, free
+    decoding (OpenAI API)`` when one model does every step; ``Structuring Qwen3-8B, free decoding,
+    planner and response Qwen3-4B (laptop)`` when the planner is not the usual one. ``compact`` is
+    the same name for a chart axis, where width is short: ``DeepSeek-R1-7B, IRI trie v2 (fep)``,
+    ``Qwen3-8B, free, planner+response Qwen3-4B (laptop)``; it is unique wherever the full name is.
+    A value that is unknown prints as it is, so a name never fails.
+    """
+    models = dict(facts.get("models") or {})
+    working = [models.get(s) for s in MODEL_STEPS if s != "judge"]
+    structuring = models.get("structuring")
+    one_model = bool(structuring) and all(m == structuring for m in working)
+    model = short_model(structuring) if structuring else "unknown model"
+    if one_model:
+        who = f"{model} on all steps" if compact else f"All steps {model}"
+    else:
+        who = model if compact else f"Structuring {model}"
+    decoding = facts.get("decoding")
+    method = DECODING_NAMES.get(decoding, str(decoding))
+    parts = [who, "free" if compact and decoding == "free" else method]
+    # The planner and the response model, when they are not the usual ones.
+    if not one_model:
+        planner, response = models.get("planning"), models.get("response")
+        if planner == response and planner not in (None, USUAL_PLANNER):
+            both = "planner+response" if compact else "planner and response"
+            parts.append(f"{both} {short_model(planner)}")
+        else:
+            parts += [f"{role} {short_model(m)}" for role, m in
+                      (("planner", planner), ("response", response)) if m not in (None, USUAL_PLANNER)]
+    for axis, names in AXIS_NAMES.items():
+        if facts.get(axis) in names:
+            parts.append(names[facts[axis]])
+    where = (facts.get("hardware") or {}).get("where")
+    name = ", ".join(parts)
+    if not where:
+        return name
+    place = (COMPACT_WHERE_NAMES if compact else WHERE_NAMES).get(where, where)
+    return f"{name} ({place})"
+
+
+def facts_from_run_json(run_json: Any) -> Optional[Dict[str, Any]]:
+    """The facts `display_name` needs, read from a ``run.json`` alone (for a folder that is not an
+    arm of the registry: a captured re-run, a partial run); None when it has no steps to read.
+
+    The hardware is told from the paths the run recorded (a POSIX ``out`` path is the cluster, a
+    Windows one the laptop) and left out when neither fits. A model the registry does not classify
+    keeps its raw name.
+    """
+    if not isinstance(run_json, dict):
+        return None
+    variant = run_json.get("variant") or {}
+    steps = variant.get("steps") or {}
+    if not steps:
+        return None
+
+    def model(step: str) -> Optional[str]:
+        raw = (steps.get(step) or {}).get("model")
+        return CANONICAL_MODELS.get(raw, raw) if raw else None
+
+    selected = (variant.get("prompt_selection") or {}).get("structuring") or {}
+    out = str((run_json.get("settings") or {}).get("out") or "")
+    where = "fep" if out.startswith("/") else "laptop" if out[1:3] == ":\\" else None
+    return {"models": {"segmentation": model("segmentation"), "structuring": model("structuring"),
+                       "planning": model("planning.explicit"), "profiling": model("profiling"),
+                       "guarding": model("guarding"), "response": model("response"),
+                       "judge": model("judge")},
+            "decoding": selected.get("decoding", "free"), "context": selected.get("context", "text"),
+            "prompt": selected.get("prompt", "full"),
+            "constraint": selected.get("constraint", "none"),
+            "repair": selected.get("repair", "none"),
+            "hardware": {"where": where} if where else {}}
+
+
 # -- loading and validation ------------------------------------------------------------------
 
 

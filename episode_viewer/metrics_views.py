@@ -39,6 +39,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from fastapi import HTTPException
 
+from tests.simuhome.bench.arm_registry import display_name
+
 from .dataset_store import Dataset, split_csv_param, unique
 from .dataset_store import _number as to_number
 
@@ -126,9 +128,17 @@ def run_flags(entry: Dict[str, Any]) -> List[Dict[str, str]]:
     return flags
 
 
+def run_name(entry: Dict[str, Any], compact: bool = False) -> str:
+    """The readable name of a run (``arm_registry.display_name`` over the manifest's dimensions): the
+    label is the id, this is what the page shows first."""
+    return display_name(entry.get("dimensions") or entry, compact)
+
+
 def run_ref(entry: Dict[str, Any]) -> Dict[str, Any]:
-    """The short identity of a run in a comparison: label, suite, family, flags."""
-    return {"run": entry["label"], "suite": entry["suite"], "family": entry["family"],
+    """The short identity of a run in a comparison: label, name, suite, family, flags."""
+    return {"run": entry["label"], "name": run_name(entry), "short_name": run_name(entry, True),
+            "suite": entry["suite"],
+            "family": entry["family"],
             "description": entry.get("description"), "flags": run_flags(entry)}
 
 
@@ -400,7 +410,8 @@ def run_view(ds: Dataset, suite: str, label: str) -> Dict[str, Any]:
                 panel["taxonomy_reason"] = TAXONOMY_REASON
             panel["funnel"] = f"/api/metrics/funnel/{suite}/{label}"
         panels.append(panel)
-    return {"run": label, **{k: entry[k] for k in ("suite", "family", "description", "folder")},
+    return {"run": label, "name": run_name(entry), "short_name": run_name(entry, True),
+            **{k: entry[k] for k in ("suite", "family", "description", "folder")},
             "dimensions": flat_dimensions(entry), "completeness": coverage_of(entry),
             "flags": run_flags(entry), "note": entry.get("note") or None,
             "floor": floor_block(ds, suite), "floor_use": "headline charts only",

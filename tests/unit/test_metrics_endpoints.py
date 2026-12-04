@@ -162,7 +162,8 @@ METRICS_URLS = ["/api/metrics/runs", "/api/metrics/runs/homebench/x",
                 "/api/metrics/compare/side-by-side?suite=homebench",
                 "/api/metrics/compare/paired?baseline=x",
                 "/api/metrics/compare/grouped?dimension=decoding&suite=homebench",
-                "/api/metrics/heatmap?suite=homebench", "/api/metrics/funnel/homebench/x",
+                "/api/metrics/heatmap?suite=homebench", "/api/metrics/matrix?suite=homebench",
+                "/api/metrics/funnel/homebench/x",
                 "/api/metrics/stage-codes?suite=homebench",
                 "/api/metrics/cost-vs-success?suite=homebench",
                 "/api/metrics/stage-cost?suite=homebench", "/api/metrics/decoding?suite=homebench",
@@ -896,7 +897,7 @@ def test_every_metrics_route_is_a_get_and_no_other_method_is_accepted(api):
     """No write endpoint: each route allows GET only; POST, PUT, DELETE and PATCH are 405."""
     paths = {p: set(v) for p, v in api.app.openapi()["paths"].items()
              if p.startswith("/api/metrics")}
-    assert len(paths) == 16
+    assert len(paths) == 17
     assert all(methods == {"get"} for methods in paths.values()), paths
     for method in ("post", "put", "delete", "patch"):
         for url in ("/api/metrics/runs", "/api/metrics/compare/grouped", "/api/metrics/drilldown"):

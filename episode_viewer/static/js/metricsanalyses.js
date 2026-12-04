@@ -12,6 +12,7 @@
 import { get } from "./api.js";
 import { details, fill, h, note } from "./dom.js";
 import { SUITE_LABEL, queryString } from "./metricsfmt.js";
+import { runName, runShort } from "./names.js";
 import { costChart, decodingCharts, funnelChart, heatChart, stageCodeChart, stageTimeChart, tokenChart } from "./metricbuild.js";
 import { openDrilldown } from "./drilldown.js";
 
@@ -28,13 +29,13 @@ export function excludedNote(excluded, onInclude) {
   if (!excluded || !excluded.length) return null;
   return h("div", { class: "note note-warn excluded-note", "data-excluded": excluded.map((e) => e.run).join(",") },
     h("b", {}, `${excluded.length} flagged run${excluded.length === 1 ? "" : "s"} left out: `),
-    excluded.map((e) => `${e.run} (${e.reasons.map((r) => r.reason).join("; ")}) `),
+    excluded.map((e) => `${runShort(e.run)} (${e.reasons.map((r) => r.reason).join("; ")}) `),
     onInclude ? h("button", { class: "btn btn-small", onclick: onInclude }, "Include flagged runs") : null);
 }
 
 /** A picker `<select>` with the given options; `onChange(value)` runs on change. */
-function picker(label, options, value, onChange) {
-  const select = h("select", { "aria-label": label }, options.map((o) => h("option", { value: o, selected: o === value ? true : null }, o)));
+function picker(label, options, value, onChange, show = (o) => o) {
+  const select = h("select", { "aria-label": label }, options.map((o) => h("option", { value: o, selected: o === value ? true : null }, show(o))));
   select.addEventListener("change", () => onChange(select.value));
   return h("label", { class: "pick" }, label, " ", select);
 }
@@ -44,7 +45,7 @@ function heatSection(ctx) {
   const holder = h("div", {});
   const draw = (facet) => holder.replaceChildren(lazy(async () => {
     const data = await get(`/metrics/heatmap${queryString({ suite: ctx.suite, runs: ctx.runs, facet, include_flagged: ctx.flagged })}`);
-    const frame = heatChart(data, (run, value, cell) => openDrilldown({ title: `${run}: ${data.facet.replace(/_/g, " ")} = ${value}`, subtitle: SUITE_LABEL[ctx.suite],
+    const frame = heatChart(data, (run, value, cell) => openDrilldown({ title: `${runName(run)}: ${data.facet.replace(/_/g, " ")} = ${value}`, subtitle: SUITE_LABEL[ctx.suite],
       route: "drilldown", params: { run, suite: ctx.suite, facet: data.facet, value }, expected: cell.n }));
     return [excludedNote(data.excluded, ctx.include), h("div", { class: "controls" }, picker("Category", data.facets, data.facet, draw)), frame.el];
   }));
@@ -79,8 +80,8 @@ function decodingSection(ctx) {
     const methods = data.methods.filter((m) => m.decoding !== "free");
     const free = data.methods.find((m) => m.decoding === "free");
     return [excludedNote(data.excluded, ctx.include),
-      free ? note(`Free decoding (${free.runs.map((r) => r.run).join(", ")}) has no decoder, so its counters are zeros and are not drawn.`, "info") : null,
-      methods.length ? methods.map((m) => details(`${m.decoding} (${m.runs.length} run${m.runs.length === 1 ? "" : "s"}: ${m.runs.map((r) => r.run).join(", ")})`,
+      free ? note(`Free decoding (${free.runs.map((r) => runShort(r.run)).join("; ")}) has no decoder, so its counters are zeros and are not drawn.`, "info") : null,
+      methods.length ? methods.map((m) => details(`${m.decoding} (${m.runs.length} run${m.runs.length === 1 ? "" : "s"}: ${m.runs.map((r) => runShort(r.run)).join("; ")})`,
         () => h("div", {}, decodingCharts(m).map((c) => c.el)), { open: methods.length === 1 })) : note("No constrained-decoding run in this selection.", "info")];
   });
 }
@@ -90,7 +91,7 @@ function failureSection(ctx) {
   if (ctx.suite !== "homebench") {
     return note("The error taxonomy is HomeBench only. SimuHome's funnel and error types are in each run's Errors panel.", "info");
   }
-  const drill = (run, filter, expected) => openDrilldown({ title: `${run}: failing ${filter.code ? `code ${filter.code}` : `stage ${filter.stage}`}`, subtitle: "HomeBench",
+  const drill = (run, filter, expected) => openDrilldown({ title: `${runName(run)}: failing ${filter.code ? `code ${filter.code}` : `stage ${filter.stage}`}`, subtitle: "HomeBench",
     route: "drilldown", params: { run, suite: ctx.suite, ...filter }, expected });
   const funnelBox = h("div", {});
   const funnelFor = (run) => funnelBox.replaceChildren(lazy(async () => funnelChart(await get(`/metrics/funnel/${ctx.suite}/${run}`), run).el));
@@ -99,7 +100,7 @@ function failureSection(ctx) {
     const runs = data.runs.map((r) => r.run);
     if (runs.length) funnelFor(runs[0]);
     return [excludedNote(data.excluded, ctx.include), stageCodeChart(data, "stage", drill).el, details("Failure codes per run", () => stageCodeChart(data, "code", drill).el),
-      runs.length ? h("div", {}, h("h4", {}, "Error funnel of one run"), h("div", { class: "controls" }, picker("Run", runs, runs[0], funnelFor)), funnelBox) : null];
+      runs.length ? h("div", {}, h("h4", {}, "Error funnel of one run"), h("div", { class: "controls" }, picker("Run", runs, runs[0], funnelFor, runShort)), funnelBox) : null];
   });
 }
 

@@ -57,6 +57,7 @@ name cannot leave its root: anything else is a 404.
 | `GET /api/health` | `{status, read_only, suites, run_roots[], benchmarks{}}` |
 | `GET /api/experiments?suite=&include_duplicates=` | `{dataset: {built, path, message, ...}, items: [RunRow]}` (`dataset` says whether the headlines' source is built) |
 | `GET /api/experiments/{suite}/{run}` | RunRow + `run_json` (without `episodes`) |
+| `GET /api/experiments/{suite}/{run}/config` | **ExperimentConfig** (section 2.3): the run's readable name, its four configuration tables, the delta against the nearest free arm, the whole `run.json` |
 | `GET /api/experiments/{suite}/{run}/episodes?...` | `{total, offset, limit, facets, items: [EpisodeRow]}` |
 | `GET /api/experiments/{suite}/{run}/episodes/{episode}` | **EpisodeView** (section 4) |
 | `GET .../episodes/{episode}/state?at=` | **StateView** (section 5) |
@@ -78,6 +79,10 @@ Built from `run.json`, `stats/summary.json` and a count of the files actually on
 {
   "suite": "homebench", "run": "fep.trie-v2-m1",
   "variant_name": "homebench.ecai.M1.pv-trie-v2",
+  "name": "Structuring Qwen3-8B, IRI trie v2 (fep cluster)",   // readable, worked out from the facts (section 2.3)
+  "label": "G2-M1",                // the arm label of a dataset run, null for any other folder
+  "kind": "arm",                   // arm | copy | rerun | excluded | other
+  "kind_note": null,               // one sentence for copy / rerun / excluded folders
   "family": "HB-TRIE2",
   "mode": "structured",            // "structured" | "raw"
   "raw_reason": null,              // why it opens raw: see below
@@ -107,6 +112,36 @@ with the fallback view (`mode: "fallback"`, section 4.4). Against the repo's 36 
 gives 32 structured and 4 raw, matching the scan's fallback list. `include_duplicates=false`
 hides the known copies (`fep400.pv-trie`, `homebench.ecai.M3.trie-set20`); they are listed and
 flagged by default.
+
+### 2.3 ExperimentConfig (`GET /api/experiments/{suite}/{run}/config`)
+
+The labels (G2, H2, X2, M3, ...) are ids that say nothing to a reader, so every run folder also has a
+**name** worked out from its facts, never typed in: `arm_registry.display_name` over the models, the
+decoding and the other structuring axes, and the place it ran. `Structuring DeepSeek-R1-7B, IRI trie v2 (fep
+cluster)` is G2; `All steps gpt-5-mini, free decoding (OpenAI API)` is `gpt-5-mini`; the planner is named only
+when it is not the usual Qwen2.5-Coder-7B; an axis (context, prompt, constraint, repair) only when it is not the
+default. The compact form (`short_name` in the Metrics endpoints, `DeepSeek-R1-7B, IRI trie v2 (fep)`) is for chart
+axes. Names are unique within a suite across the 24 arms (a test pins it). A folder that is not an arm (a captured
+re-run, a copy, an excluded folder) is named from its own `run.json`, and `kind` says what it is.
+
+```json
+{"suite": "homebench", "run": "fep.trie-v2", "name": "...", "label": "G2", "kind": "arm", "note": null,
+ "description": "G2 on fep: M3 with iri_trie_v2 decoding",        // the registry's sentence (null off the registry)
+ "registry_note": null, "run_json_error": null,
+ "sections": [{"id": "pipeline", "title": "...", "hint": "...", "columns": ["step", ...], "rows": [[...]]},
+              {"id": "structuring"}, {"id": "settings"}, {"id": "where"}],
+ "delta": {"against": {"label": "M3", "name": "..."}, "changes": [{"field": "decoding", "from": "free decoding", "to": "IRI trie v2"}]},
+ "run_json": {...}}                                                  // the whole file without `episodes`
+```
+
+`sections`: **pipeline** (a row per step: what it does, the model readable and as recorded, temperature and
+token limit, endpoint), **structuring** (decoding, context, prompt, constraint, repair, each with a sentence on
+what it does), **settings** (execution, environment, memory, query context, timeouts, workers, benchmark folder) and **where**
+(place, GPU, partition, how structuring was served, cluster jobs, commit, start time, episodes expected and on disk;
+the registry rows are absent for a folder that is not an arm). `delta` is how the arm differs from the nearest
+arm of its suite that decodes freely (fewest differing facts, compared only on what both sides record); it is `null`
+for a free arm, which is a control. 404 for an unknown suite or run; a `run.json` that cannot be read gives the
+`where` table and `run_json_error`.
 
 ### 2.2 Episode list
 
@@ -538,6 +573,7 @@ homebench_only`, `422 baseline_partial`, `503 dataset_not_built`.
 | `GET /api/metrics/compare/paired` | `baseline` (required), `runs`, `suite`, `include_flagged`, `episodes` (false: no flipped ids, `flipped_episodes` null; the ids of a baseline against all 19 other HomeBench runs are 1.2 MB, `/drilldown/pair` serves them per cell) | **Paired** (8.4) |
 | `GET /api/metrics/compare/grouped` | `dimension` (required), `suite`, `runs`, `baseline_value`, `include_flagged` | **Grouped** (8.5) |
 | `GET /api/metrics/heatmap` | `suite`, `facet`, `runs`, `include_flagged` | `{suite, facet, facets, columns, rows: [{run, flags, cells: {value: {n, scored, passed, infra, unscored, rate, ci_low, ci_high}}}], excluded, drilldown}`; facets: HomeBench `case bucket bucket_group hb_type n_parts home`, SimuHome `case query_type query_type_case` (default `bucket` / `query_type`) |
+| `GET /api/metrics/matrix` | `suite` (required), `rows` (default `model.structuring`), `cols` (default `decoding`); every other parameter is a filter on a setting (`hardware=fep`, values comma-separated) | The grid of two settings: `{suite, rows_axis, cols_axis, axes, fixed, universe: {axis: {source: declared|observed, values}}, rows: [{value, cells: [{column, state, runs: [{run, name, short_name, flags, pass_rate}], reason, hidden_differences}]}], counts, collapsed, coupled, excluded_unplaced, notes}`. A cell is `done` (a complete run), `flagged` (runs, all partial or on another episode set), `not_run` (the rules allow it, no run: a gap) or `impossible` (the rules forbid it, `reason` says why: a gpt model is served by the OpenAI API, which does free decoding only; GENRE and XGrammar need the Hugging Face server, the IRI trie Ollama). `collapsed` lists the settings that vary among the runs but are on neither axis (merged in every cell), `coupled` those an axis value fixes completely, `universe.source` says whether an axis's values are the registry's declared list (decoding, serving, hardware) or only those some run has (models, context, ...: a model nobody tried is not a row), `excluded_unplaced` the registry's excluded folders of the suite (no settings, so in no cell). A filter fixes a setting for every cell and never removes a row or column. 422: `suite_required`, `unknown_axis`, `unknown_filter`, `same_axis`, `axis_is_fixed` |
 | `GET /api/metrics/funnel/{suite}/{run}` | | HomeBench: `{homebench_only: true, funnel: [{step, parts, pct}], blame}` (the error report); SimuHome: `{funnel: [{key, value}], error_types: {section: [{key, value}]}, taxonomy: null, taxonomy_reason}` |
 | `GET /api/metrics/stage-codes` | `suite`, `runs`, `include_flagged` | `{homebench_only: true, runs: [{run, ..., stages: [{stage, failing_episodes, share_of_failing_episodes}], codes: [{stage, code, failing_parts, share_of_failing_parts, failing_episodes}], families}], excluded}`; SimuHome: `422 homebench_only` |
 | `GET /api/metrics/cost-vs-success` | `suite`, `cost` (`wall_mean_s` default, `wall_median_s`, `wall_p95_s`, `wall_hours`, `llm_calls_mean`, `tokens_in_mean`, `tokens_out_mean`, `structuring_call_mean_s`), `runs`, `include_flagged` | `{cost, cost_name, cost_unit, points: [{run, cost, pass_rate, ci_low, ci_high, scored, pareto}], pareto_front: [run by cost], excluded, floor, floor_use}` (Pareto: no other point has cost <= and pass rate >= with one strictly better) |
@@ -555,7 +591,8 @@ every cell of the fixture and of the real dataset.
 ### 8.3 RunView (`GET /api/metrics/runs/{suite}/{run}`)
 
 ```json
-{"run": "G2", "suite": "homebench", "family": "HB-TRIE2", "description": "...", "folder": "tests/...",
+{"run": "G2", "name": "Structuring DeepSeek-R1-7B, IRI trie v2 (fep cluster)", "short_name": "DeepSeek-R1-7B, IRI trie v2 (fep)",
+ "suite": "homebench", "family": "HB-TRIE2", "description": "...", "folder": "tests/...",
  "dimensions": {"decoding": "iri_trie_v2", "context": "text", "hardware": "fep", "model.structuring": "...", ...},
  "completeness": {"expected": 400, "present": 400, "scored": 393, "passed": 172, "infra": 7, "unscored": 0,
                   "complete": true, "partial": false, "flags": [], "only_in_run": [], "never_ran": [],

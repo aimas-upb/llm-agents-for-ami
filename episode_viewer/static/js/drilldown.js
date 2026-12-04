@@ -19,6 +19,7 @@ import { get } from "./api.js";
 import { badge, fill, h, note, table } from "./dom.js";
 import { openDrawer } from "./drawer.js";
 import { queryString, replayHash } from "./metricsfmt.js";
+import { runShort } from "./names.js";
 
 const VERDICT_BADGE = { pass: "b-ok", fail: "b-bad", infra: "b-warn", unscored: "b-mute" };
 
@@ -44,7 +45,7 @@ function runRow(ep, suite) {
 function pairRow(ep, baseline, run, suite) {
   return [h("code", {}, ep.episode), badge(ep.direction, ep.direction === "gained" ? "b-info" : "b-bad"), ep.case || "-", groupOf(ep, suite),
     ep.error_type || "-", ep.primary_code || "-", ep.failing_run || "-",
-    h("span", { class: "replay-pair" }, replayLink(ep.replay.baseline, `${baseline} replay`), " ", replayLink(ep.replay.run, `${run} replay`))];
+    h("span", { class: "replay-pair" }, replayLink(ep.replay.baseline, `${runShort(baseline)} replay`), " ", replayLink(ep.replay.run, `${runShort(run)} replay`))];
 }
 
 /** The drawer's body for a response: the count check, the table, and a truncation note if any. */

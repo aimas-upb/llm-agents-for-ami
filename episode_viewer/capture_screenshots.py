@@ -1174,6 +1174,95 @@ def scenario_metrics_export(s: Shots) -> None:
     log.info("charts exported per kind: %s", kinds)
 
 
+def scenario_names(s: Shots) -> None:
+    """Readable experiment names in both tabs: the Replay select and run card, the configuration view of an
+    experiment (HomeBench and SimuHome), the episode header, the Metrics catalog, a run's configuration fold and a
+    paired comparison whose chart rows carry names, not bare labels."""
+    b = s.browser
+    # 1. Replay: the select leads with names; an experiment without an episode shows its configuration.
+    s.open("/homebench/fep.trie-v2", ready=".cfg[data-ready]")
+    options = b.evaluate("[...document.querySelectorAll('#sel-run option')].map(o => o.textContent)")
+    bare = [o for o in options if o and not o.startswith("(") and o.split("  [")[0].strip() in ("G2", "H2", "X2", "M3", "F", "G", "H")]
+    expect(not bare and any(o.startswith("Structuring DeepSeek-R1-7B, IRI trie v2 (fep cluster)  [G2,") for o in options), f"select options lead with names: {options[:6]}")
+    cfg = b.evaluate("""(() => ({name: document.querySelector('.cfg-name').textContent,
+      sections: [...document.querySelectorAll('.cfg-section')].map(e => e.dataset.section),
+      delta: document.querySelector('.cfg').textContent.includes('nearest arm of the same suite that decodes freely'),
+      card: document.querySelector('.run-name').textContent}))()""")
+    expect(cfg["sections"] == ["pipeline", "structuring", "settings", "where"], f"configuration sections: {cfg['sections']}")
+    expect(cfg["name"] == cfg["card"] and cfg["delta"], f"configuration view: {cfg}")
+    s.shot("names_replay_config", "#main", max_height=2200)
+    s.shot("names_replay_sidebar", "#sidebar", max_height=700)
+    # 2. SimuHome has its own configuration (query context, scheduled execution).
+    s.open("/simuhome/fep.M3.pv-trie-v2", ready=".cfg[data-ready]")
+    text = b.evaluate("document.querySelector('.cfg').textContent")
+    expect("scheduled" in text and "S-G2" in text, "the SimuHome configuration names its execution and its label")
+    s.shot("names_replay_config_simuhome", "#main", max_height=2200)
+    # 3. An episode header carries the experiment name and a link back to the configuration.
+    s.open(f"/homebench/{TRIE_RUN}/{EPISODE}")
+    expect(b.evaluate("Boolean(document.querySelector('.ep-experiment b'))"), "the episode header names its experiment")
+    s.shot("names_episode_header", ".ep-header")
+    # 4. Metrics: catalog rows, the run page with its configuration, a paired comparison.
+    metrics_open(s, "metrics", "document.querySelectorAll('.tbl-catalog tbody tr').length === 24")
+    heads = b.evaluate("[...document.querySelectorAll('.tbl-catalog .run-link')].map(a => a.textContent)")
+    expect(all(h.startswith(("Structuring ", "All steps ")) for h in heads) and len(set(heads[:20])) == 20, f"catalog names: {heads}")
+    s.shot("names_metrics_catalog", ".metrics-body", max_height=1500)
+    metrics_open(s, "metrics/run/homebench/G2", "document.querySelector('[data-chart=headline-score] .mc-dot')")
+    b.evaluate("document.querySelector('.run-head details > summary').click()")
+    b.wait_for("document.querySelector('.run-head .cfg[data-ready]')")
+    s.shot("names_metrics_run_config", ".run-head", max_height=2400)
+    metrics_open(s, "metrics/compare?runs=M3,G,H,G2,H2,X2&mode=paired&bl=homebench:M3", "document.querySelector('[data-chart=flip-bars] .mc-click')")
+    s.shot("names_metrics_paired", ".metrics-body", max_height=1800)
+    for width in (1280, 1920):
+        metrics_size(s, width, 900)
+        metrics_no_overflow(s, f"names at {width}")
+    s.browser.call("Emulation.clearDeviceMetricsOverride")
+
+
+def scenario_matrix(s: Shots) -> None:
+    """The experiment matrix: the four cell states in words, a cell opens its runs (several runs merged in one
+    cell say so), a filter fixes a setting without removing rows, the suites are separate, the axes can be changed."""
+    b = s.browser
+    metrics_size(s, 1500, 900)
+    cells = "[...document.querySelectorAll('.mx-grid .mx-cell')]"
+    # 1. HomeBench, structuring model by decoding: every state is on the page, in words.
+    metrics_open(s, "metrics/matrix", "document.querySelector('.mx-grid')")
+    states = b.evaluate(f"{cells}.map(c => c.dataset.state)")
+    expect(len(states) == 42 and states.count("done") == 15, f"matrix cells by state: {sorted(set(states))} done={states.count('done')} of {len(states)}")
+    expect(all(st in states for st in ("done", "not_run", "impossible")), "done, not run and not possible cells are drawn")
+    texts = b.evaluate(f"{cells}.map(c => c.textContent)")
+    expect("not run" in texts and "n/a" in texts and any("%" in t for t in texts), "the states are written, not only coloured")
+    expect(b.evaluate("document.querySelector('.mx-caveats').textContent.includes('Merged in every cell')"), "the merged settings are listed under the grid")
+    expect(b.evaluate("document.querySelector('.mx-caveats').textContent.includes('cannot be read apart')"), "the axis ties are stated")
+    s.shot("matrix_homebench", ".metrics-body", max_height=1800)
+    # 2. A cell that holds several runs lists them, and says what they differ in.
+    b.click(".mx-cell[data-state=done] .mx-btn[title*='merged here']")
+    b.wait_for("document.querySelector('.mx-detail')")
+    shown = b.evaluate("document.querySelectorAll('.mx-detail tbody tr').length")
+    expect(shown >= 2 and b.evaluate("document.querySelector('.mx-detail').textContent.includes('differ in')"), f"a merged cell lists its runs ({shown}) and what they differ in")
+    # 3. A filter fixes hardware for every cell; the grid keeps its rows and columns.
+    rows_before = b.evaluate("document.querySelectorAll('.mx-grid tbody tr').length")
+    b.click(".chip-filter[data-filter=hardware][data-value=fep]")
+    b.wait_for("document.querySelector('.mx-grid')")
+    time.sleep(0.4)
+    expect(b.evaluate("document.querySelectorAll('.mx-grid tbody tr').length") == rows_before, "a filter does not remove a row")
+    expect("f.hardware=fep" in b.evaluate("location.hash"), "the filter is in the hash")
+    # 4. The axes can be swapped from the pickers; the filter on a setting that becomes an axis is dropped.
+    b.evaluate("(() => { const el = document.querySelector('[data-picker=rows]'); el.value = 'hardware'; el.dispatchEvent(new Event('change')); })()")
+    time.sleep(0.6)
+    expect(b.evaluate("document.querySelector('.mx-grid').dataset.rows") == "hardware", "the rows picker changes the grid")
+    expect("f.hardware" not in b.evaluate("location.hash"), "a filter on an axis is dropped")
+    # 5. SimuHome has its own matrix; the suites are never mixed.
+    b.click(".mini-tab[data-suite=simuhome]")
+    time.sleep(0.6)
+    sim = b.evaluate(f"{cells}.map(c => c.dataset.state)")
+    expect(sim and "flagged" in sim, f"SimuHome matrix: {sorted(set(sim))}")
+    s.shot("matrix_simuhome", ".metrics-body", max_height=1400)
+    for width in (1280, 1920):
+        metrics_size(s, width, 900)
+        metrics_no_overflow(s, f"matrix at {width}")
+    s.browser.call("Emulation.clearDeviceMetricsOverride")
+
+
 SCENARIOS: Dict[str, Callable[[Shots], None]] = {
     "selectors": scenario_selectors, "trie": scenario_trie, "genre": scenario_genre,
     "captured": scenario_captured, "other": scenario_other, "walkthrough": scenario_walkthrough,
@@ -1184,7 +1273,8 @@ SCENARIOS: Dict[str, Callable[[Shots], None]] = {
     "slots": scenario_slots, "trie_candidates": scenario_trie_candidates, "timing": scenario_timing,
     "timing_export": scenario_timing_export, "home_rooms": scenario_home_rooms,
     "steps_colour": scenario_steps_colour, "projector": scenario_projector,
-    "metrics": scenario_metrics, "metrics_export": scenario_metrics_export,
+    "metrics": scenario_metrics, "metrics_export": scenario_metrics_export, "names": scenario_names,
+    "matrix": scenario_matrix,
 }
 
 

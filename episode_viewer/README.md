@@ -131,10 +131,18 @@ python -m episode_viewer.server          # opens http://127.0.0.1:8770/ ; --no-b
 ```
 
 The experiment list shows the 24 runs of the dataset (20 HomeBench, 4 SimuHome), plus the five captured
-re-runs, which hold the full prompts and replies. The top bar switches between **Replay** (one episode,
+re-runs, which hold the full prompts and replies. Every experiment is listed by a **name** that says what it is
+(`Structuring DeepSeek-R1-7B, IRI trie v2 (fep cluster)`); the short label of the written reports (`G2`) follows it in
+brackets, and choosing an experiment without an episode, or pressing **Full configuration**, shows everything it ran
+with: the model of every step, the decoding and the other settings, the hardware, and how it differs from the free
+baseline. The top bar switches between **Replay** (one episode,
 step by step) and **Metrics** (<http://127.0.0.1:8770/#/metrics>): the run catalog, one run's panels, and
 three comparison modes (side by side, paired against a baseline, grouped by one dimension), with a
-glossary behind every "?" and a click on any cell listing its episodes. The same tables are served by the
+glossary behind every "?" and a click on any cell listing its episodes. The **experiment matrix**
+(<http://127.0.0.1:8770/#/metrics/matrix>) puts two settings (default: structuring model by decoding) on the rows
+and columns of a grid, one suite at a time, and shows which combinations were run (the pass rate), which were run
+only partially or on another episode set (`~rate`, not comparable), which were **not run** (a gap) and which
+**cannot exist** (n/a, the reason is in the cell). A click on a cell lists its runs. The same tables are served by the
 `/api/metrics/...` endpoints, which you can try at <http://127.0.0.1:8770/docs> (`/api/metrics/status`
 tells you which dataset version is loaded). What each panel means is in [frontend_readme.md](frontend_readme.md).
 Run the command from the repo root, with the virtual environment of section 1 active. (The browser
@@ -147,6 +155,30 @@ dataset, so it fails on that step on a fresh clone.)
 The one in the release notes and in the fetch script's last lines (`code commit: ...`). The viewer code
 must match the dataset, because the tables are read by that commit's code and the run records were written
 by the harness of that commit.
+
+### Getting new experiments later
+
+A new batch of runs reaches you as a **new dataset version** (`v2`, ...) and, usually, a new code commit.
+
+1. `git fetch && git checkout <new commit>` (the one the author sends and the fetch script prints).
+2. Fetch the new version over the old one **with `--force`**:
+   `python -m episode_viewer.fetch_dataset --from-file <path>/ami-viewer-dataset-v2.tar.gz --force`
+   (or `--tag dataset-v2`). Without `--force` it stops with `N existing file(s) differ from the bundle`
+   and writes nothing, because `manifest.json` and the tables always change between versions. With it,
+   the archive is checked in full first; files that are identical are skipped, so only the new runs and
+   the changed tables are written (measured on a test bundle: a new run plus a changed table wrote
+   4 files and skipped 9). Old runs stay.
+3. Reload the page. The server does not need a restart: the Metrics tab re-reads the dataset when its
+   `manifest.json` changes, and the Replay tab lists the run folders on every request.
+
+`/api/metrics/status` shows which version is loaded.
+
+**A run of your own** (a result folder you produced yourself, not part of a release): copy the folder
+into `tests/homebench/results/harness/` (HomeBench) or `tests/simuhome/bench/results/` (SimuHome), or point
+`EPISODE_VIEWER_HOMEBENCH_RESULTS` / `EPISODE_VIEWER_SIMUHOME_RESULTS` at another folder of runs, and reload.
+It appears in the **Replay** tab (kind `other`, a name worked out from its `run.json`, no report label) with its
+episodes and **Full configuration**. It does **not** appear in the Metrics tab or the matrix: those read only the
+runs listed in `tests/simuhome/bench/arm_registry.json`, built into the dataset (see "For the author").
 
 ---
 
@@ -195,6 +227,27 @@ python -m episode_viewer.fetch_dataset --repo aimas-upb/llm-agents-for-ami-data 
 ```
 
 Then send the reviewer the tag, the code commit and a link to this file.
+
+### Adding a new experiment to the dataset
+
+The Metrics tab and the matrix show only the runs of `tests/simuhome/bench/arm_registry.json`. For a new run
+folder under `tests/homebench/results/harness/` or `tests/simuhome/bench/results/`:
+
+1. **Add an entry to `runs`** in the registry: copy the entry of a similar run of the same suite and change `label`,
+   `folder` (repo-relative, under the suite's results root), `description`, the `models` (all seven steps), `decoding`,
+   `structuring_serving`, `hardware`, `expected_episodes` and `label_source` (`hand_decided`). `family` must agree with
+   suite and decoding. A model name that `CANONICAL_MODELS` in `arm_registry.py` does not know (for example
+   `gemma3-1b-16k`, the Gemma 3 1B of the `M1-gemma1B` variants) is an error until it is added there.
+2. **Check it**: `python -m episode_viewer.dataset_build --dataset-version v2` stops, naming every problem, when
+   the registry is invalid, the folder is unlabelled, the run's `run.json` disagrees with the entry (models, decoding,
+   settings) or the episode count is wrong (`--allow-partial` builds a partial run as `flagged` instead).
+3. **Commit** the registry, any new variant files and the code that produced the run (the guarded paths), then
+   package as above. The commit has to be pushed (or bundled) for the reviewer.
+4. The unit tests that count the real dataset (24 runs in `test_dataset_build` and `test_metrics_endpoints`, 20
+   HomeBench runs in `test_metrics_matrix`) need their numbers updated.
+
+A folder under a results root that is in neither `runs`, `aliases` nor `excluded` stops the build; list a run you
+leave out in `excluded` with the reason.
 
 What the packaging script refuses (exit status 2, nothing written):
 

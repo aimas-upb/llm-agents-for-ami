@@ -16,10 +16,12 @@
 import { get } from "./api.js";
 import { badge, clear, details, h, note } from "./dom.js";
 import { chartFrame, dotPlotFig } from "./charts.js";
+import { configPanel } from "./configpanel.js";
 import { caseRows, floorLegend, funnelChart, stageCodeChart, stageTimeChart } from "./metricbuild.js";
 import { openDrilldown } from "./drilldown.js";
 import { bucketTable, flagBadges, kvTable, metricsTable, partsTable, sectionTables } from "./metrictables.js";
 import { FLAG_WORDS, fmtNum, fmtPct, SUITE_LABEL } from "./metricsfmt.js";
+import { runName } from "./names.js";
 
 /** The panels that open expanded: the headline ones (score, official, parts). */
 const OPEN_PANELS = new Set(["score", "official", "parts"]);
@@ -53,14 +55,14 @@ function scorePanel(view, p, drillCell) {
   const cases = caseRows(Object.fromEntries((p.groups.case || []).map((c) => [c.value, c])), view.floor,
     (name, cell) => drillCell("case", name, cell));
   cases.forEach((r) => rows.push({ ...r, group: "By case" }));
-  const frame = chartFrame(dotPlotFig(rows, { floorLegend: floorLegend(view.floor) }), { id: "headline-score", title: `${view.run}: pass rate`,
+  const frame = chartFrame(dotPlotFig(rows, { floorLegend: floorLegend(view.floor) }), { id: "headline-score", title: `${view.name}: pass rate`,
     subtitle: `${SUITE_LABEL[view.suite]}, ${view.completeness.scored} scored of ${view.completeness.present} episodes`, filename: `${view.run}-pass-rate`,
     footnote: view.floor ? "The floor is what an agent that does nothing would score on that case (D40); it is stored per case, so it is drawn on the case rows only." : "SimuHome has no do-nothing floor in the dataset." });
   body.append(frame.el, details(`All score metrics (${p.metrics.length})`, () => metricsTable(p.metrics)));
   // 2. The other facets, one dot plot each (a drill-down per dot).
   for (const [facet, cells] of Object.entries(p.groups).filter(([f]) => f !== "case")) {
     body.append(details(`Pass rate by ${facet.replace(/_/g, " ")} (${cells.length})`, () => chartFrame(dotPlotFig(groupRows(cells, (c) => drillCell(facet, c.value, c))),
-      { id: `group-${facet}`, title: `${view.run}: pass rate by ${facet.replace(/_/g, " ")}`, subtitle: "click a dot to list its episodes", filename: `${view.run}-by-${facet}` }).el));
+      { id: `group-${facet}`, title: `${view.name}: pass rate by ${facet.replace(/_/g, " ")}`, subtitle: "click a dot to list its episodes", filename: `${view.run}-by-${facet}` }).el));
   }
   const sections = sectionTables(p.sections);
   if (sections.length) body.append(details(`Other score counts (${sections.length})`, () => h("div", { class: "kv-grid" }, sections)));
@@ -149,6 +151,8 @@ function runHeader(view) {
   return h("div", { class: "run-head" },
     h("div", { class: "chips" }, badge(SUITE_LABEL[view.suite], "b-info"), badge(view.family, "b-info"), ...flagBadges(view.flags, FLAG_WORDS)),
     h("p", {}, view.description),
+    details("Full configuration of this experiment (models, decoding, settings, hardware, run.json)",
+      () => configPanel(view.suite, view.folder.split("/").pop())),
     h("p", { class: "dim" }, `${fmtNum(c.present)} of ${fmtNum(c.expected)} episodes present, ${fmtNum(c.scored)} scored, ${fmtNum(c.passed)} passed, ${fmtNum(c.infra)} infrastructure failures, ${fmtNum(c.unscored)} unscored`),
     view.flags.length ? note(view.flags.map((f) => f.reason).join(" "), "warn") : null,
     details("Settings of this run (the dimensions it is compared on)", h("div", { class: "chips" }, settings)));
@@ -165,8 +169,8 @@ export async function renderRun(root, { suite, run, onCompare }) {
     return;
   }
   // The drill-down helpers bind this run so every panel opens its episodes the same way.
-  const drillRun = (filter, title, expected) => openDrilldown({ title, subtitle: `${run} (${SUITE_LABEL[suite]})`, route: "drilldown", params: { run, suite, ...filter }, expected });
-  const drillCell = (facet, value, cell) => drillRun({ facet, value }, `${run}: ${facet.replace(/_/g, " ")} = ${value}`, cell.n);
+  const drillRun = (filter, title, expected) => openDrilldown({ title, subtitle: `${runName(run)} (${SUITE_LABEL[suite]})`, route: "drilldown", params: { run, suite, ...filter }, expected });
+  const drillCell = (facet, value, cell) => drillRun({ facet, value }, `${runName(run)}: ${facet.replace(/_/g, " ")} = ${value}`, cell.n);
   const panels = view.panels.map((p) => {
     const extra = [!p.applicable ? badge("not applicable", "b-mute") : null, p.homebench_only ? badge("HomeBench only", "b-info") : null];
     if (!p.applicable) return panel(p, note(p.reason, "info"), extra);
@@ -174,6 +178,6 @@ export async function renderRun(root, { suite, run, onCompare }) {
       decoding: () => decodingPanel(p), errors: () => errorsPanel(view, p, drillRun) }[p.id];
     return panel(p, build ? build : () => note("no view for this panel", "warn"), extra);
   });
-  clear(root).append(h("div", { class: "toolbar-row" }, h("h2", {}, view.run), h("span", { class: "spacer" }),
+  clear(root).append(h("div", { class: "toolbar-row" }, h("h2", {}, view.name, h("span", { class: "dim run-label" }, `  report label ${view.run}`)), h("span", { class: "spacer" }),
     h("button", { class: "btn", onclick: () => onCompare(view.run) }, "Compare this run...")), runHeader(view), ...panels);
 }

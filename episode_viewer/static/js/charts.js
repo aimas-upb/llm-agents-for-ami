@@ -22,6 +22,7 @@ import { composeSvg, download, serializeSvg, svgEl, svgToPng } from "./graphexpo
 import { clip, divergingBar, linearScale, niceTicks, paretoSteps, placeLabels, stackLayout, textWidth,
   heatColor, rateDomain } from "./chartlayout.js";
 import { fmtCi, fmtDelta, fmtN, fmtNum, fmtP, fmtPct } from "./metricsfmt.js";
+import { runShort } from "./names.js";
 
 // -- the palette (the viewer's reference palette, validated slots in fixed order) ----------------------
 
@@ -74,6 +75,16 @@ function rowLabel(x, y, label, n) {
   return el;
 }
 
+/**
+ * The row-label gutter of a chart: at least `min` px, as wide as the longest label needs (bold, about 6.2 px a
+ * character), at most 340 px; `chars` is how many characters then fit before a label is clipped (its tooltip
+ * keeps the whole text). The rows carry run names, which are longer than the labels they replaced.
+ */
+export function gutter(labels, min) {
+  const width = Math.min(340, Math.max(min, Math.ceil(Math.max(0, ...labels.map((l) => String(l).length)) * 6.2) + 18));
+  return { width, chars: Math.floor((width - 14) / 6.2) };
+}
+
 /** The x axis of a rate or value chart: hairline gridlines, tick labels at the top, a baseline. */
 function xAxis(content, x, ticks, top, bottom, format) {
   for (const t of ticks) {
@@ -98,8 +109,9 @@ export function dotPlotFig(rows, opts = {}) {
   // The axis must hold the floors too: a floor line outside the axis would be drawn over the text column.
   const domain = opts.domain || rateDomain(rows.flatMap((r) => [r.value, r.hi, r.floor]));
   const format = opts.format || ((t) => fmtPct(t, 0));
-  const x = linearScale(domain, [DOT.label, DOT.label + DOT.plot]);
-  const width = DOT.label + DOT.plot + DOT.text;
+  const { width: L, chars } = gutter(rows.map((r) => r.label), DOT.label);
+  const x = linearScale(domain, [L, L + DOT.plot]);
+  const width = L + DOT.plot + DOT.text;
   const content = svgEl("g", {});
   const body = svgEl("g", {});
   // 1. The rows, top to bottom; a new group adds a heading band.
@@ -112,7 +124,7 @@ export function dotPlotFig(rows, opts = {}) {
       y += DOT.group;
     }
     const cy = y + DOT.row / 2;
-    body.append(rowLabel(DOT.label - 10, cy + 4, row.label, 36));
+    body.append(rowLabel(L - 10, cy + 4, row.label, chars));
     if (row.floor !== null && row.floor !== undefined) {
       body.append(svgEl("line", { x1: x(row.floor), y1: y + 1, x2: x(row.floor), y2: y + DOT.row - 1, stroke: INK2,
         "stroke-width": 1.8, "stroke-dasharray": "4 3" }, svgEl("title", {}, `do-nothing floor ${fmtPct(row.floor)}`)));
@@ -129,7 +141,7 @@ export function dotPlotFig(rows, opts = {}) {
     g.append(svgEl("circle", { cx: x(row.value), cy, r: 12, fill: "transparent" }));
     mark(g, { tip: row.tip || `${row.label}: ${row.valueText || fmtPct(row.value)} ${fmtCi(row.lo, row.hi)} ${fmtN(row.n)}`, onClick: row.onClick });
     body.append(g);
-    body.append(text(DOT.label + DOT.plot + 12, cy + 4, row.valueText || `${fmtPct(row.value)} ${fmtCi(row.lo, row.hi)}  ${fmtN(row.n)}`, { size: 10.5, fill: INK2 }));
+    body.append(text(L + DOT.plot + 12, cy + 4, row.valueText || `${fmtPct(row.value)} ${fmtCi(row.lo, row.hi)}  ${fmtN(row.n)}`, { size: 10.5, fill: INK2 }));
     y += DOT.row;
   });
   const height = y + 6;
@@ -152,7 +164,7 @@ export function dotPlotFig(rows, opts = {}) {
 export function heatmapFig(rows, cols, cell, onClick) {
   const cw = cols.length > 12 ? 62 : 100;
   const ch = 38;
-  const left = 190;
+  const { width: left, chars } = gutter(rows.map((r) => r.label), 190);
   const top = 34;
   const width = left + cols.length * cw + 10;
   const content = svgEl("g", {});
@@ -163,7 +175,7 @@ export function heatmapFig(rows, cols, cell, onClick) {
   });
   rows.forEach((row, ri) => {
     const y = top + ri * ch;
-    content.append(rowLabel(left - 10, y + ch / 2 + 4, row.label, 28));
+    content.append(rowLabel(left - 10, y + ch / 2 + 4, row.label, chars));
     cols.forEach((col, ci) => {
       const c = cell(ri, ci);
       const g = svgEl("g", {});
@@ -199,11 +211,12 @@ const BAR = { label: 190, plot: 520, text: 200, row: 30, axis: 8, thick: 20 };
  * the rest. Segments are separated by a 2 px gap of surface, not by a border.
  */
 export function stackedBarsFig(rows, { scaleMax = null, legend = [] } = {}) {
-  const width = BAR.label + BAR.plot + BAR.text;
+  const { width: LB, chars } = gutter(rows.map((r) => r.label), BAR.label);
+  const width = LB + BAR.plot + BAR.text;
   const content = svgEl("g", {});
   rows.forEach((row, i) => {
     const y = BAR.axis + i * BAR.row;
-    content.append(rowLabel(BAR.label - 10, y + BAR.row / 2 + 4, row.label, 28));
+    content.append(rowLabel(LB - 10, y + BAR.row / 2 + 4, row.label, chars));
     const segs = stackLayout(row.parts, BAR.plot, scaleMax ? { total: scaleMax } : {});
     let end = 0;
     segs.forEach((seg) => {
@@ -211,13 +224,13 @@ export function stackedBarsFig(rows, { scaleMax = null, legend = [] } = {}) {
       // A label goes inside only when its text fits with padding; otherwise the legend and tooltip carry it.
       seg.fits = seg.w >= textWidth([seg.text || ""], 10) + 14;
       const g = svgEl("g", {});
-      g.append(svgEl("rect", { x: BAR.label + seg.x, y: y + (BAR.row - BAR.thick) / 2, width: seg.w, height: BAR.thick, rx: 3, fill: seg.color }));
-      if (seg.fits && seg.text) g.append(text(BAR.label + seg.x + seg.w / 2, y + BAR.row / 2 + 4, seg.text, { size: 10, anchor: "middle", fill: seg.ink || INK, weight: 600 }));
+      g.append(svgEl("rect", { x: LB + seg.x, y: y + (BAR.row - BAR.thick) / 2, width: seg.w, height: BAR.thick, rx: 3, fill: seg.color }));
+      if (seg.fits && seg.text) g.append(text(LB + seg.x + seg.w / 2, y + BAR.row / 2 + 4, seg.text, { size: 10, anchor: "middle", fill: seg.ink || INK, weight: 600 }));
       mark(g, { tip: seg.tip, onClick: seg.onClick });
       content.append(g);
       end = seg.x + seg.w;
     });
-    content.append(text(BAR.label + BAR.plot + 12, y + BAR.row / 2 + 4, row.note || "", { size: 10.5, fill: INK2 }));
+    content.append(text(LB + BAR.plot + 12, y + BAR.row / 2 + 4, row.note || "", { size: 10.5, fill: INK2 }));
   });
   return { content, width, height: BAR.axis + rows.length * BAR.row + 6, legend };
 }
@@ -250,17 +263,17 @@ export function scatterFig(points, opts = {}) {
   // 2. The front as a 2 px step line, then the points over it.
   const steps = paretoSteps(points, x, y);
   if (steps.length > 1) content.append(svgEl("polyline", { points: steps.map((p) => p.join(",")).join(" "), fill: "none", stroke: BLUE, "stroke-width": 2, opacity: 0.55, "stroke-linejoin": "round" }));
-  const labelled = placeLabels(points.map((p) => ({ x: x(p.cost), y: y(p.pass_rate), label: p.run, priority: p.pareto ? 2 : 1 })));
+  const labelled = placeLabels(points.map((p) => ({ x: x(p.cost), y: y(p.pass_rate), label: p.run, priority: p.pareto ? 2 : 1 })), { minDx: 200 });
   for (const p of points) {
     const g = svgEl("g", {});
     if (p.ci_low !== null && p.ci_low !== undefined) g.append(svgEl("line", { x1: x(p.cost), y1: y(p.ci_low), x2: x(p.cost), y2: y(p.ci_high), stroke: BLUE, "stroke-width": 1.5, opacity: 0.6 }));
     const flagged = p.flags && p.flags.length;
     g.append(svgEl("circle", { cx: x(p.cost), cy: y(p.pass_rate), r: 5.5, fill: p.pareto && !flagged ? BLUE : SURFACE, stroke: BLUE, "stroke-width": 2 }),
       svgEl("circle", { cx: x(p.cost), cy: y(p.pass_rate), r: 12, fill: "transparent" }));
-    mark(g, { tip: `${p.run}: ${fmtPct(p.pass_rate)} ${fmtCi(p.ci_low, p.ci_high)} ${fmtN(p.scored)}; ${opts.costName || "cost"} ${costFormat(p.cost)}${p.pareto ? "; on the Pareto front" : ""}${flagged ? "; flagged run" : ""}`,
+    mark(g, { tip: `${runShort(p.run)}: ${fmtPct(p.pass_rate)} ${fmtCi(p.ci_low, p.ci_high)} ${fmtN(p.scored)}; ${opts.costName || "cost"} ${costFormat(p.cost)}${p.pareto ? "; on the Pareto front" : ""}${flagged ? "; flagged run" : ""}`,
       onClick: opts.onPoint ? () => opts.onPoint(p) : null });
     content.append(g);
-    if (labelled.has(p.run)) content.append(text(x(p.cost) + 9, y(p.pass_rate) - 8, `${p.run}  n=${p.scored}`, { size: 10, fill: INK2 }));
+    if (labelled.has(p.run)) content.append(text(x(p.cost) + 9, y(p.pass_rate) - 8, `${runShort(p.run)}  n=${p.scored}`, { size: 10, fill: INK2 }));
   }
   const legend = [{ type: "swatch", label: "filled: on the Pareto front (nothing is cheaper and better)", fill: BLUE, stroke: BLUE, strokeWidth: 1.4 },
     { type: "swatch", label: "hollow: beaten, or a flagged run", fill: SURFACE, stroke: BLUE, strokeWidth: 1.4 }];
@@ -278,14 +291,15 @@ const FLIP = { label: 190, half: 230, text: 360, row: 30, axis: 22 };
  */
 export function flipBarsFig(rows) {
   const max = Math.max(1, ...rows.flatMap((r) => [r.gained, r.lost]));
-  const mid = FLIP.label + FLIP.half;
-  const width = FLIP.label + 2 * FLIP.half + FLIP.text;
+  const { width: LB, chars } = gutter(rows.map((r) => r.label), FLIP.label);
+  const mid = LB + FLIP.half;
+  const width = LB + 2 * FLIP.half + FLIP.text;
   const content = svgEl("g", {});
   content.append(text(mid - 8, 14, "lost: baseline passed, run failed", { size: 10, anchor: "end", fill: INK2 }), text(mid + 8, 14, "gained: baseline failed, run passed", { size: 10, fill: INK2 }));
   rows.forEach((row, i) => {
     const y = FLIP.axis + i * FLIP.row;
     const { lostW, gainedW } = divergingBar(row.gained, row.lost, max, FLIP.half - 46);
-    content.append(rowLabel(FLIP.label - 10, y + FLIP.row / 2 + 4, row.label, 28));
+    content.append(rowLabel(LB - 10, y + FLIP.row / 2 + 4, row.label, chars));
     const lost = svgEl("g", {}, svgEl("rect", { x: mid - lostW - 1, y: y + 5, width: Math.max(lostW, 1.5), height: FLIP.row - 12, rx: 3, fill: RED }), svgEl("rect", { x: mid - FLIP.half, y, width: FLIP.half, height: FLIP.row, fill: "transparent" }));
     const gained = svgEl("g", {}, svgEl("rect", { x: mid + 1, y: y + 5, width: Math.max(gainedW, 1.5), height: FLIP.row - 12, rx: 3, fill: BLUE }), svgEl("rect", { x: mid, y, width: FLIP.half, height: FLIP.row, fill: "transparent" }));
     mark(lost, { tip: `${row.label}: lost ${row.lost} episodes (${fmtN(row.n)})`, onClick: row.onLost });
@@ -293,7 +307,7 @@ export function flipBarsFig(rows) {
     content.append(lost, gained,
       text(mid - lostW - 6, y + FLIP.row / 2 + 4, String(row.lost), { size: 10.5, anchor: "end", weight: 700 }),
       text(mid + gainedW + 6, y + FLIP.row / 2 + 4, String(row.gained), { size: 10.5, weight: 700 }),
-      text(FLIP.label + 2 * FLIP.half + 14, y + FLIP.row / 2 + 4, `change ${fmtDelta(row.delta)}; ${fmtP(row.pText)}; ${fmtN(row.n)}`, { size: 10.5, fill: INK2 }));
+      text(LB + 2 * FLIP.half + 14, y + FLIP.row / 2 + 4, `change ${fmtDelta(row.delta)}; ${fmtP(row.pText)}; ${fmtN(row.n)}`, { size: 10.5, fill: INK2 }));
   });
   content.append(svgEl("line", { x1: mid, y1: FLIP.axis - 4, x2: mid, y2: FLIP.axis + rows.length * FLIP.row, stroke: AXIS, "stroke-width": 1 }));
   return { content, width, height: FLIP.axis + rows.length * FLIP.row + 6,
@@ -348,7 +362,7 @@ export function flipMatrixFig(rows, onClick) {
  */
 export function groupedBarsFig(rows, series, format = fmtNum) {
   const max = Math.max(1e-9, ...rows.flatMap((r) => r.bars.map((b) => b.value || 0)));
-  const label = Math.min(230, Math.max(120, textWidth(rows.map((r) => r.label), 11) + 16));
+  const label = Math.min(230, Math.max(120, textWidth(rows.map((r) => r.label), 11) + 16));  // rows are counters here, not runs
   const [plot, bh, gap] = [420, 11, 2];
   const content = svgEl("g", {});
   let y = 6;

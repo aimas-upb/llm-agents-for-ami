@@ -19,6 +19,7 @@ The endpoints, with the module that builds each response:
     GET /api/metrics/compare/paired                      paired         (mode b)
     GET /api/metrics/compare/grouped                     grouped        (mode c)
     GET /api/metrics/heatmap                             heatmap
+    GET /api/metrics/matrix                              matrix_views.matrix (two settings, grid)
     GET /api/metrics/funnel/{suite}/{run}                funnel
     GET /api/metrics/stage-codes                         stage_codes
     GET /api/metrics/cost-vs-success                     cost_vs_success
@@ -34,6 +35,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from . import matrix_views as mm
 from . import metrics_views as mv
 from .config import ViewerConfig
 from .dataset_store import (BUILD_COMMAND, Dataset, DatasetNotBuilt, dataset_status, get_dataset,
@@ -135,6 +137,22 @@ def make_router(config: ViewerConfig) -> APIRouter:
                 include_flagged: bool = Query(False, description=FLAGGED_HELP)) -> Dict[str, Any]:
         """Run x category / bucket / query type data (rate, n and interval per cell)."""
         return call(mv.heatmap, suite, facet, runs, include_flagged)
+
+    @router.get("/matrix")
+    def matrix(request: Request, suite: Optional[str] = None,
+               rows: str = Query("model.structuring", description="the setting down the side"),
+               cols: str = Query("decoding", description="the setting across the top")
+               ) -> Dict[str, Any]:
+        """The grid of two settings: each cell is done, flagged, not_run (a gap) or impossible
+        (the rules forbid it, with the reason). Any other query parameter is a filter on a setting
+        (``hardware=fep``, values comma-separated); it fixes that setting for every cell."""
+        ds = dataset()
+        # 1. Every query parameter other than suite / rows / cols is a setting filter.
+        filters: Dict[str, List[str]] = {}
+        for key, raw in request.query_params.multi_items():
+            if key not in ("suite", "rows", "cols"):
+                filters.setdefault(key, []).extend(split_csv_param(raw))
+        return mm.matrix(ds, suite or "", rows, cols, filters)
 
     @router.get("/funnel/{suite}/{run}")
     def funnel(suite: str, run: str) -> Dict[str, Any]:

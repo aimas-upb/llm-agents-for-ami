@@ -16,6 +16,7 @@
 import { badge, details, fmtSec, h, note } from "./dom.js";
 import { renderEvaluation, renderRaw, renderTiming } from "./evalpanel.js";
 import { renderHome } from "./home.js";
+import { FAMILY_NAMES } from "./names.js";
 import { renderSteps } from "./steps.js";
 
 export const TABS = [
@@ -73,7 +74,7 @@ function traceBadges(view) {
 }
 
 /** The header card: names, the badges above, the user's request and the timing line. */
-function headerCard(view, nav) {
+function headerCard(view, nav, experiment, onConfig) {
   const hd = view.header;
   const ev = view.evaluation;
   return h("section", { class: "ep-header" },
@@ -81,11 +82,14 @@ function headerCard(view, nav) {
     h("div", { class: "ep-title" },
       h("h2", {}, hd.episode),
       h("span", { class: "dim" }, `${hd.suite} / ${hd.run}`),
+      experiment && onConfig ? h("button", { class: "btn btn-small", "data-action": "config", title: "all the settings this episode's run ran with", onclick: onConfig }, "experiment configuration") : null,
       h("span", { class: "spacer" }),
       nav.prev ? h("button", { class: "btn btn-small", onclick: nav.prev }, "previous") : null,
       nav.next ? h("button", { class: "btn btn-small", onclick: nav.next }, "next") : null),
+    experiment ? h("div", { class: "ep-experiment", "data-experiment": experiment.run }, h("span", { class: "dim" }, "experiment: "), h("b", {}, experiment.name),
+      experiment.label ? h("span", { class: "dim" }, `  (report label ${experiment.label})`) : null) : null,
     h("div", { class: "chips" },
-      badge(hd.family, "b-info"), hd.query_type ? badge(hd.query_type, "b-mute") : null,
+      badge(FAMILY_NAMES[hd.family] || hd.family, "b-info", `shape family ${hd.family}`), hd.query_type ? badge(hd.query_type, "b-mute") : null,
       hd.case ? badge(hd.case, "b-mute") : null,
       badge(`outcome: ${hd.outcome ?? "-"}`, "b-mute"),
       ev ? badge(`score ${ev.score ?? "-"}`, ev.score === 1 ? "b-ok" : ev.score === 0 ? "b-bad" : "b-mute") : badge("not scored", "b-warn"),
@@ -108,7 +112,7 @@ function headerCard(view, nav) {
  */
 export function renderEpisode(view, opts) {
   const root = h("div", { class: "episode-view", "data-ready": "1" });
-  root.append(headerCard(view, { prev: opts.prev, next: opts.next }));
+  root.append(headerCard(view, { prev: opts.prev, next: opts.next }, opts.experiment, opts.onConfig));
   // 1. The tab bar and one panel per tab, built on first use.
   const bar = h("div", { class: "tabs", role: "tablist" });
   const panels = new Map();

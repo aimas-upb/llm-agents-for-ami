@@ -16,9 +16,11 @@
 
 import { episodePath, get, listEpisodes } from "./api.js";
 import { badge, clear, h, note } from "./dom.js";
+import { configPanel } from "./configpanel.js";
 import { renderEpisode } from "./episode.js";
 import { hideMetrics, lastMetricsHash, showMetrics, wireTopBar } from "./metrics.js";
 import { isMetricsHash } from "./metricsfmt.js";
+import { FAMILY_NAMES } from "./names.js";
 
 const PAGE_SIZE = 200;
 const $ = (id) => document.getElementById(id);
@@ -56,19 +58,20 @@ function go(route) {
 
 // -- experiments ------------------------------------------------------------------------------------------
 
-/** The experiment select, grouped by family (re-runs, which carry prompts, in their own group). */
+/** The experiment select, grouped by decoding method (re-runs, which carry prompts, in their own group).
+ *  Each option leads with the experiment's name; the report label (G2, ...) or the folder follows. */
 function fillRuns(runs, selected) {
   const select = $("sel-run");
   clear(select).append(h("option", { value: "" }, "(choose an experiment)"));
   const groups = new Map();
   for (const run of runs) {
-    const key = run.rerun_of ? "Re-runs (not identical to the fep run)" : run.family;
+    const key = run.rerun_of ? "Re-runs (not identical to the fep run)" : FAMILY_NAMES[run.family] || run.family;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(run);
   }
   for (const [name, rows] of groups) {
-    select.append(h("optgroup", { label: name }, rows.map((r) => h("option", { value: r.run, selected: r.run === selected },
-      `${r.run}  [${r.counts.records} episodes${r.mode === "raw" ? ", raw" : ""}${r.duplicate_of ? ", copy" : ""}]`))));
+    select.append(h("optgroup", { label: name }, rows.map((r) => h("option", { value: r.run, selected: r.run === selected, title: `${r.name} (folder ${r.run})` },
+      `${r.name}  [${r.label || r.run}, ${r.counts.records} episodes${r.mode === "raw" ? ", raw" : ""}${r.duplicate_of ? ", copy" : ""}]`))));
   }
 }
 
@@ -76,15 +79,15 @@ function fillRuns(runs, selected) {
 function showRunInfo(run) {
   const box = clear($("run-info"));
   if (!run) return;
-  const settings = Object.entries(run.settings || {}).map(([k, v]) => `${k}: ${v}`).join(", ");
-  box.append(h("div", {}, h("b", {}, run.variant_name || run.run)),
-    h("div", { class: "chips" }, badge(run.family, "b-info"),
-      run.structuring_model ? badge(run.structuring_model, "b-mute") : null,
+  box.append(h("div", { class: "run-name" }, run.name),
+    h("div", { class: "chips" }, run.label ? badge(`report label ${run.label}`, "b-info", "the id this run has in the Metrics tab and in the written reports") : null,
+      badge(FAMILY_NAMES[run.family] || run.family, "b-info"),
       run.commit ? badge(`commit ${run.commit}`, "b-mute") : null,
       run.headline ? badge(`success ${(100 * run.headline.success_rate).toFixed(1)}% of ${run.headline.n_scored}`, "b-ok") : null),
-    settings ? h("div", { class: "dim" }, settings) : null,
     h("div", { class: "dim" }, `files: ${run.counts.records} records, ${run.counts.evals} evals, ${run.counts.traces} traces (run.json lists ${run.counts.listed})`));
+  box.append(h("button", { class: "btn btn-small", "data-action": "config", onclick: () => go({ suite: state.suite, run: run.run }) }, "Full configuration"));
   if (run.mode === "raw") box.append(note(`Opens as raw JSON: ${run.raw_reason}.`, "warn"));
+  if (run.kind_note && !run.rerun_of && !run.duplicate_of) box.append(note(run.kind_note, "warn"));
   if (run.rerun_of) box.append(note(`Re-run of ${run.rerun_of}: not identical to the fep run.`, "warn"));
   if (run.duplicate_of) box.append(note(`A byte copy of ${run.duplicate_of}.`, "info"));
 }
@@ -161,9 +164,16 @@ async function loadFacets() {
 /** Open the episode named by the route in the main column. */
 async function openEpisode() {
   const target = $("episode");
-  $("empty").hidden = Boolean(state.episode);
+  // An experiment without an episode shows its full configuration; nothing chosen shows the hint.
+  $("empty").hidden = Boolean(state.episode || state.run);
   clear(target);
-  if (!state.episode) return;
+  if (!state.episode) {
+    if (state.run) {
+      target.append(configPanel(state.suite, state.run));
+      document.title = `${state.run} - Episode Replay Viewer`;
+    }
+    return;
+  }
   const ticket = state.ticket;
   target.append(h("div", { class: "empty" }, "Loading the episode..."));
   try {
@@ -173,8 +183,10 @@ async function openEpisode() {
     const at = state.items.findIndex((i) => i.episode === state.episode);
     const neighbour = (offset) => (at >= 0 && state.items[at + offset]
       ? () => go({ suite: state.suite, run: state.run, episode: state.items[at + offset].episode }) : null);
+    const experiment = state.runs.find((r) => r.run === state.run);
     clear(target).append(renderEpisode(view, {
-      tab: state.tab, prev: neighbour(-1), next: neighbour(1),
+      tab: state.tab, prev: neighbour(-1), next: neighbour(1), experiment,
+      onConfig: () => go({ suite: state.suite, run: state.run }),
       onTab: (id) => { state.tab = id; history.replaceState(null, "", hashFor({ ...state })); },
     }));
     document.title = `${state.episode} - Episode Replay Viewer`;
