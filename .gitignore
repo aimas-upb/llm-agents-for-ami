@@ -305,5 +305,8 @@ CLAUDE.md
 
 .workspaceos/
 
+# exclude zip files
+*.zip
+
 # BEIA results
 tests/BEIA/results/
