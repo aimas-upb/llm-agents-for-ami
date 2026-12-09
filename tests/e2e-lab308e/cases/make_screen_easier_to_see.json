@@ -4,14 +4,14 @@
     {
       "type": "request",
       "method": "POST",
-      "path": "/workspaces/lab308e/artifacts/projector_308e/ha/media_player/turn_on",
+      "path": "/workspaces/lab308e/artifacts/projector_308e/actions/media_player_turn_on",
       "json": {},
       "expect_status": 200
     },
     {
       "type": "request",
       "method": "POST",
-      "path": "/workspaces/lab308e/artifacts/blackout_blinds_308e_cover/ha/cover/open_cover",
+      "path": "/workspaces/lab308e/artifacts/blackout_blinds_308e/actions/cover_open_cover",
       "json": {},
       "expect_status": 200
     },
@@ -23,8 +23,8 @@
   "query": "make the screen easier to see",
   "semantic_expectations": {
     "target_properties": ["glare"],
-    "preferred_artifacts": ["blackout_blinds_308e_cover"],
-    "acceptable_artifacts": ["blackout_blinds_308e_cover", "blinds_308e_cover", "window_308e_cover", "ambient_lights_308e", "task_lights_308e", "desk_lamp_308e"],
+    "preferred_artifacts": ["blackout_blinds_308e"],
+    "acceptable_artifacts": ["blackout_blinds_308e", "blinds_308e", "window_308e", "ambient_lights_308e", "task_lights_308e", "desk_lamp_308e"],
     "forbidden_artifacts": ["air_conditioner_308e", "heater_308e"],
     "must_avoid_exact_numeric_thresholds": true
   },
@@ -75,14 +75,14 @@
       "assertions": [
         {
           "type": "property_lte",
-          "path": "/workspaces/lab308e/artifacts/glare_sensing_308e/properties/sensorState",
+          "path": "/workspaces/lab308e/artifacts/glare_sensing_308e/properties/sensor",
           "lte": 50,
           "timeout_seconds": 30,
           "poll_interval_seconds": 1
         },
         {
           "type": "property_equals",
-          "path": "/workspaces/lab308e/artifacts/blackout_blinds_308e_cover/properties/coverState",
+          "path": "/workspaces/lab308e/artifacts/blackout_blinds_308e/properties/cover",
           "equals": "closed",
           "timeout_seconds": 30,
           "poll_interval_seconds": 1

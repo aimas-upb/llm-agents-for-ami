@@ -4,7 +4,7 @@
     {
       "type": "request",
       "method": "POST",
-      "path": "/workspaces/lab308e/artifacts/heater_308e/ha/climate/set_hvac_mode",
+      "path": "/workspaces/lab308e/artifacts/heater_308e/actions/climate_set_hvac_mode",
       "json": {
         "hvac_mode": "off"
       },
@@ -13,14 +13,14 @@
     {
       "type": "request",
       "method": "POST",
-      "path": "/workspaces/lab308e/artifacts/window_308e_cover/ha/cover/close_cover",
+      "path": "/workspaces/lab308e/artifacts/window_308e/actions/cover_close_cover",
       "json": {},
       "expect_status": 200
     },
     {
       "type": "request",
       "method": "POST",
-      "path": "/workspaces/lab308e/artifacts/ceiling_fan_308e/ha/switch/turn_off",
+      "path": "/workspaces/lab308e/artifacts/ceiling_fan_308e/actions/switch_turn_off",
       "json": {},
       "expect_status": 200
     },
@@ -32,8 +32,8 @@
   "query": "cool down the room",
   "semantic_expectations": {
     "target_properties": ["air_temperature"],
-    "preferred_artifacts": ["air_conditioner_308e", "ceiling_fan_308e", "window_308e_cover"],
-    "acceptable_artifacts": ["air_conditioner_308e", "ceiling_fan_308e", "window_308e_cover", "heater_308e"],
+    "preferred_artifacts": ["air_conditioner_308e", "ceiling_fan_308e", "window_308e"],
+    "acceptable_artifacts": ["air_conditioner_308e", "ceiling_fan_308e", "window_308e", "heater_308e"],
     "forbidden_artifacts": ["projector_308e", "display_wall_308e"],
     "must_avoid_exact_numeric_thresholds": true
   },
@@ -46,21 +46,21 @@
       "assertions": [
         {
           "type": "property_lte",
-          "path": "/workspaces/lab308e/artifacts/temperature_sensing_308e/properties/sensorState",
+          "path": "/workspaces/lab308e/artifacts/temperature_sensing_308e/properties/sensor",
           "lte": 25.5,
           "timeout_seconds": 30,
           "poll_interval_seconds": 1
         },
         {
           "type": "property_equals",
-          "path": "/workspaces/lab308e/artifacts/window_308e_cover/properties/coverState",
+          "path": "/workspaces/lab308e/artifacts/window_308e/properties/cover",
           "equals": "open",
           "timeout_seconds": 30,
           "poll_interval_seconds": 1
         },
         {
           "type": "property_equals",
-          "path": "/workspaces/lab308e/artifacts/ceiling_fan_308e/properties/switchState",
+          "path": "/workspaces/lab308e/artifacts/ceiling_fan_308e/properties/switch",
           "equals": "on",
           "timeout_seconds": 30,
           "poll_interval_seconds": 1

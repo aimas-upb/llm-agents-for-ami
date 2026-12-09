@@ -107,7 +107,7 @@ Minimal example:
     {
       "type": "request",
       "method": "POST",
-      "path": "/workspaces/lab308e/artifacts/blackout_blinds_308e_cover/ha/cover/open_cover",
+      "path": "/workspaces/lab308e/artifacts/blackout_blinds_308e/actions/cover_open_cover",
       "json": {},
       "expect_status": 200
     },
@@ -129,7 +129,7 @@ Minimal example:
   "pass_criteria": [
     {
       "type": "property_equals",
-      "path": "/workspaces/lab308e/artifacts/blackout_blinds_308e_cover/properties/coverState",
+      "path": "/workspaces/lab308e/artifacts/blackout_blinds_308e/properties/cover",
       "equals": "closed",
       "timeout_seconds": 30
     }

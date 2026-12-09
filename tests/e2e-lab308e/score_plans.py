@@ -94,7 +94,7 @@ def _artifact_properties(artifact_name: str) -> set[str]:
         props.add("relative_humidity")
     if any(tok in name for tok in ("temperature_sensing", "temperature")):
         props.add("air_temperature")
-    if any(tok in name for tok in ("internal_light_sensing", "external_light_sensing", "ambient_lights", "task_lights", "blinds", "window_308e_cover")):
+    if any(tok in name for tok in ("internal_light_sensing", "external_light_sensing", "ambient_lights", "task_lights", "blinds", "window_308e")):
         props.add("illuminance")
     if "desk_light_sensing" in name or "desk_lamp" in name:
         props.update({"illuminance", "desk_illuminance"})

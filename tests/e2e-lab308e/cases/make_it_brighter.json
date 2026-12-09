@@ -4,28 +4,28 @@
     {
       "type": "request",
       "method": "POST",
-      "path": "/workspaces/lab308e/artifacts/ambient_lights_308e/ha/light/turn_off",
+      "path": "/workspaces/lab308e/artifacts/ambient_lights_308e/actions/light_turn_off",
       "json": {},
       "expect_status": 200
     },
     {
       "type": "request",
       "method": "POST",
-      "path": "/workspaces/lab308e/artifacts/task_lights_308e/ha/light/turn_off",
+      "path": "/workspaces/lab308e/artifacts/task_lights_308e/actions/light_turn_off",
       "json": {},
       "expect_status": 200
     },
     {
       "type": "request",
       "method": "POST",
-      "path": "/workspaces/lab308e/artifacts/desk_lamp_308e/ha/light/turn_off",
+      "path": "/workspaces/lab308e/artifacts/desk_lamp_308e/actions/light_turn_off",
       "json": {},
       "expect_status": 200
     },
     {
       "type": "request",
       "method": "POST",
-      "path": "/workspaces/lab308e/artifacts/blinds_308e_cover/ha/cover/close_cover",
+      "path": "/workspaces/lab308e/artifacts/blinds_308e/actions/cover_close_cover",
       "json": {},
       "expect_status": 200
     },
@@ -37,8 +37,8 @@
   "query": "make it brighter",
   "semantic_expectations": {
     "target_properties": ["illuminance"],
-    "preferred_artifacts": ["ambient_lights_308e", "task_lights_308e", "desk_lamp_308e", "blinds_308e_cover", "window_308e_cover"],
-    "acceptable_artifacts": ["ambient_lights_308e", "task_lights_308e", "desk_lamp_308e", "blinds_308e_cover", "blackout_blinds_308e_cover", "window_308e_cover"],
+    "preferred_artifacts": ["ambient_lights_308e", "task_lights_308e", "desk_lamp_308e", "blinds_308e", "window_308e"],
+    "acceptable_artifacts": ["ambient_lights_308e", "task_lights_308e", "desk_lamp_308e", "blinds_308e", "blackout_blinds_308e", "window_308e"],
     "forbidden_artifacts": ["air_conditioner_308e", "heater_308e", "projector_308e"],
     "must_avoid_exact_numeric_thresholds": true
   },
@@ -51,14 +51,14 @@
       "assertions": [
         {
           "type": "property_gte",
-          "path": "/workspaces/lab308e/artifacts/internal_light_sensing_308e/properties/sensorState",
+          "path": "/workspaces/lab308e/artifacts/internal_light_sensing_308e/properties/sensor",
           "gte": 200,
           "timeout_seconds": 30,
           "poll_interval_seconds": 1
         },
         {
           "type": "property_gte",
-          "path": "/workspaces/lab308e/artifacts/desk_light_sensing_308e/properties/sensorState",
+          "path": "/workspaces/lab308e/artifacts/desk_light_sensing_308e/properties/sensor",
           "gte": 300,
           "timeout_seconds": 30,
           "poll_interval_seconds": 1

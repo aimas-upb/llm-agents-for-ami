@@ -125,7 +125,6 @@ def _load_adapter_env_defaults() -> None:
             "HA_BASE_URL",
             "TD_SOSA_ENV_VAR_OVERRIDES",
             "TD_SOSA_PROPERTY_RANGES",
-            "TD_SOSA_SETTLING_TIMES",
         }:
             os.environ[key] = value
 
@@ -141,6 +140,8 @@ from ami_agents.shared.utils.config_loader import ConfigLoader
 from ami_agents.shared.utils.config_resolver import resolve_yggdrasil_url
 from ami_agents.shared.utils.llm_models import is_reasoning_model
 from ami_agents.shared.utils.demo_log import demo
+from ami_agents.shared.utils.llm_call import complete
+from ami_agents.shared.utils.llm_tasks import log_task_llms, override_task_llms
 
 
 class LLMCallCounter:
@@ -789,6 +790,15 @@ class ManagedService:
             self.logger.info("[%s] %s", self.name, line.decode(errors="replace").rstrip())
 
 
+# -- the agents' LLM settings --------------------------------------------------
+
+def agent_config(config: Dict[str, Any], section: str) -> Dict[str, Any]:
+    """One agent's config, as main.py builds it: its own agents.yaml section
+    (jid, llm, planning, ...) on top of the shared keys. Without this an agent
+    finds no `llm:` / `planning:` of its own and falls back to the defaults."""
+    return {**config, **(config.get(section) or {})}
+
+
 class Lab308eHarness:
     def __init__(self, args: argparse.Namespace, logger: logging.Logger):
         self.args = args
@@ -806,12 +816,15 @@ class Lab308eHarness:
             .split("/api/websocket")[0]
         ).strip().rstrip("/")
         self.response_timeout = float(args.response_timeout)
-        self.model_name = os.getenv("OPENAI_MODEL", "gpt-5-mini")
+        # Models come from agents.yaml; OPENAI_MODEL, when set, overrides every task.
+        self.model_name = os.getenv("OPENAI_MODEL", "").strip() or "agents.yaml"
 
         self.explorer_jid = f"env_explorer@{self.xmpp_server}"
         self.assistant_jid = f"user_assistant@{self.xmpp_server}"
         self.solver_jid = f"interaction_solver@{self.xmpp_server}"
-        self.runner_jid = f"e2e_lab308e_runner@{self.xmpp_server}"
+        # The headless user's own XMPP account. E2E_RUNNER_JID picks an account
+        # the server already has, when it refuses in-band registration.
+        self.runner_jid = os.getenv("E2E_RUNNER_JID") or f"e2e_lab308e_runner@{self.xmpp_server}"
         self.prompt_dump_dir = (
             Path(args.prompt_dump_dir).expanduser().resolve()
             if getattr(args, "prompt_dump_dir", None)
@@ -1027,15 +1040,17 @@ class Lab308eHarness:
         return entity_id or None
 
     def _hasp_state_url_for_entity(self, entity_id: str) -> Optional[str]:
+        """HASP's URL for one lab308e entity's state, or None for a malformed id.
+
+        HASP serves one artifact per device and finds it by any of its
+        entities' object ids; the state property is the entity's key
+        (`hasp_utils.affordance_keys`), which for lab308e's one-entity devices
+        is the domain (`sensor`, `binary_sensor`, `cover`).
+        """
         if "." not in entity_id:
             return None
         domain, artifact_name = entity_id.split(".", 1)
-        # HASP names one state property per entity: `<domain>State`
-        # (`sensorState`, `binarySensorState`); see hasp_utils.state_property_names.
-        state_name = "".join(
-            part.capitalize() if i else part
-            for i, part in enumerate(domain.split("_"))) + "State"
-        return f"{self.yggdrasil_url}/workspaces/lab308e/artifacts/{artifact_name}/properties/{state_name}"
+        return f"{self.yggdrasil_url}/workspaces/lab308e/artifacts/{artifact_name}/properties/{domain}"
 
     async def _wait_for_ha_state(
         self,
@@ -1183,27 +1198,24 @@ class Lab308eHarness:
             "assistant_reply": assistant_reply,
             "fallback_reply": fallback,
         }
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(user_prompt, ensure_ascii=True)},
+        ]
+        # The solver's settings; `complete` sends each model only what it takes.
+        limit = lambda value: min(int(value), 256) if value is not None else None  # noqa: E731
         api_kwargs: Dict[str, Any] = {
-            "model": self.solver.model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": json.dumps(user_prompt, ensure_ascii=True)},
-            ],
+            "temperature": self.solver.temperature,
+            "max_tokens": limit(self.solver.max_tokens),
+            "reasoning_effort": self.solver.reasoning_effort,
+            "max_completion_tokens": limit(self.solver.max_completion_tokens),
         }
-        if not self.solver.model.lower().startswith(("o", "gpt-5")):
-            api_kwargs["temperature"] = self.solver.temperature
-            if self.solver.max_tokens is not None:
-                api_kwargs["max_tokens"] = min(int(self.solver.max_tokens), 256)
-        else:
-            if self.solver.reasoning_effort:
-                api_kwargs["reasoning_effort"] = self.solver.reasoning_effort
-            if self.solver.max_completion_tokens is not None:
-                api_kwargs["max_completion_tokens"] = min(int(self.solver.max_completion_tokens), 256)
 
         content: Optional[str] = None
         try:
-            response = await self.solver.llm_client.chat.completions.create(**api_kwargs)
-            content = response.choices[0].message.content or ""
+            # Over the API the client's endpoint serves (`shared/utils/llm_call.py`).
+            reply = await complete(self.solver.llm_client, self.solver.model, messages, **api_kwargs)
+            content = reply.content
             start = content.find("{")
             end = content.rfind("}")
             payload = json.loads(content[start : end + 1] if start >= 0 and end >= start else content)
@@ -1248,60 +1260,28 @@ class Lab308eHarness:
             if self._is_terminal_reply(reply):
                 return reply
 
-    @staticmethod
-    def _requires_default_temperature(model: str, base_url: str) -> bool:
-        model_name = (model or "").strip().lower()
-        base = (base_url or "").strip().lower()
-        return is_reasoning_model(model_name) and "api.openai.com" in base
-
     def _load_config(self) -> Dict[str, Any]:
         config = ConfigLoader.merge_configs(
             ConfigLoader.load_with_env_vars(str(PROJECT_ROOT / "ami_agents" / "config" / "agents.yaml")),
             ConfigLoader.load_environment_config(str(PROJECT_ROOT / "ami_agents" / "config" / "environment.yaml")),
         )
 
-        model = self.model_name
-        base_url = os.getenv("OPENAI_BASE_URL")
-        if not base_url:
-            base_url = "https://openrouter.ai/api/v1" if ":" in model or "/" in model else "https://api.openai.com/v1"
-        reasoning_effort = os.getenv("OPENAI_REASONING_EFFORT", "").strip() or (
-            "high" if is_reasoning_model(model) and "openai.com" in base_url else ""
-        )
-
+        # 1. Where the agents are, and who hears that discovery is done.
         config["yggdrasil_url"] = self.yggdrasil_url
         config["yggdrasil"] = {"url": self.yggdrasil_url}
         config["discovery"] = {
             "notify_on_discovery_complete": True,
             "notify_agents": [self.solver_jid],
         }
-        config.setdefault("default_llm", {}).setdefault("providers", {}).setdefault("openai", {})
-        config["default_llm"]["providers"]["openai"].update(
-            {
-                "api_key": os.getenv("OPENAI_API_KEY"),
-                "base_url": base_url,
-                "model": model,
-            }
-        )
-        if self._requires_default_temperature(model, base_url):
-            config["default_llm"]["providers"]["openai"]["temperature"] = 1.0
-            config.setdefault("interaction_solver", {}).setdefault("planning", {}).setdefault("llm_planning", {})
-            config["interaction_solver"]["planning"]["llm_planning"]["temperature"] = 1.0
-            llm_timeout = float(os.getenv("AMI_LLM_TIMEOUT", "180"))
-            config.setdefault("default_llm", {}).setdefault("retry", {})
-            config["default_llm"]["retry"]["timeout"] = llm_timeout
-            config.setdefault("timeouts", {}).setdefault("llm", {})
-            config["timeouts"]["llm"]["default"] = llm_timeout
-            config["timeouts"]["llm"]["reasoning"] = max(
-                float(config["timeouts"]["llm"].get("reasoning", 120.0)),
-                llm_timeout,
-            )
-        if reasoning_effort:
-            config["default_llm"]["providers"]["openai"]["reasoning_effort"] = reasoning_effort
-        config.setdefault("planning", {})
-        config["planning"]["timeout"] = float(os.getenv("AMI_PLANNING_TIMEOUT", "180"))
-        bt_max_ticks = int(os.getenv("BT_MAX_TICKS_USER_ASSISTANT", "240"))
-        config.setdefault("bt_execution", {}).setdefault("max_ticks", {})
-        config["bt_execution"]["max_ticks"]["user_assistant"] = bt_max_ticks
+        # 2. The API key. The base URL, timeouts and tick limits are agents.yaml's,
+        #    which read their own env vars (OPENAI_BASE_URL, LLM_TIMEOUT_*,
+        #    UA_GOAL_REQUEST_TIMEOUT, BT_MAX_TICKS_*).
+        provider = (config.setdefault("default_llm", {}).setdefault("providers", {})
+                    .setdefault("openai", {}))
+        provider["api_key"] = os.getenv("OPENAI_API_KEY")
+        # 3. Every task's model and effort: agents.yaml's, unless overridden.
+        override_task_llms(config, os.getenv("OPENAI_MODEL", "").strip(),
+                            os.getenv("OPENAI_REASONING_EFFORT", "").strip())
         return config
 
     def _hasp_port(self) -> int:
@@ -1380,6 +1360,10 @@ class Lab308eHarness:
         await self.hasp_service.restart()
         await self._wait_for_yggdrasil(timeout_s=float(self.args.service_start_timeout))
 
+    def _agent_password(self, env_var: str) -> str:
+        """An agent's XMPP password: its own (`env_var`), else SPADE_PASSWORD."""
+        return os.getenv(env_var) or self.password
+
     async def start(self, cases: Optional[List[Path]] = None) -> None:
         _require_env("OPENAI_API_KEY")
         self.healthcheck_target = self._healthcheck_url(cases or [])
@@ -1391,6 +1375,7 @@ class Lab308eHarness:
         PromptDumpState.configure(enabled=bool(self.args.dump_prompts), output_dir=self.prompt_dump_dir)
 
         config = self._load_config()
+        log_task_llms(config, self.logger)
         self._build_managed_services()
 
         self.logger.info(demo("Starting lab308e E2E harness (Yggdrasil=%s)"), self.yggdrasil_url)
@@ -1398,17 +1383,23 @@ class Lab308eHarness:
             await self.hasp_service.start()
         await self._wait_for_yggdrasil(timeout_s=float(self.args.service_start_timeout))
 
-        self.explorer = EnvExplorerAgent(self.explorer_jid, self.password, config, hmas_client=DummyHMASClient())
+        # Each agent logs in with its own XMPP password, as main.py does
+        # (agents.yaml reads SPADE_<AGENT>_PASSWORD): the accounts already exist
+        # on the server with those, so the shared SPADE_PASSWORD would be
+        # refused. Unset, the shared one is used.
+        self.explorer = EnvExplorerAgent(
+            self.explorer_jid, self._agent_password("SPADE_ENV_EXPLORER_PASSWORD"),
+            agent_config(config, "env_explorer"), hmas_client=DummyHMASClient())
         self.assistant = UserAssistantAgent(
             self.assistant_jid,
-            self.password,
-            config=config,
+            self._agent_password("SPADE_USER_ASSISTANT_PASSWORD"),
+            config=agent_config(config, "user_assistant"),
             target_jids={"explorer": self.explorer_jid, "solver": self.solver_jid},
         )
         self.solver = InteractionSolverAgent(
             self.solver_jid,
-            self.password,
-            config=config,
+            self._agent_password("SPADE_INTERACTION_SOLVER_PASSWORD"),
+            config=agent_config(config, "interaction_solver"),
             target_jids={"explorer": self.explorer_jid},
         )
         self.user = HeadlessUserAgent(self.runner_jid, self.password, assistant_jid=self.assistant_jid)
