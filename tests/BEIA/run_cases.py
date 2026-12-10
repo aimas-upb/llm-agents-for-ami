@@ -24,22 +24,19 @@ serves it at `/_clock` (CLOCK_ENTITY), and the agents read it
 timeouts are simulated seconds too, so `number.sim_speed` (a case's
 `sim_speed`) shortens the whole run.
 
-Built on the lab308e harness (`tests/e2e-lab308e/run_cases.py`): the same agents,
-headless user, LLM counters and HASP handling; this file adds the simulator,
-the clock, the two checks and three assertions (`property_stays`,
-`alert_raised`, `no_alert`).
+Starting HASP, the agents and the headless user is `harness.py`'s; this file
+adds the cases: the simulator, the clock, the two checks and three assertions
+(`property_stays`, `alert_raised`, `no_alert`).
 
 Run from the repo root (see README.md):
-    conda run -n ami-agents python tests/BEIA/run_cases.py --static-only
+    conda run -n ami-agents python tests/BEIA/run_cases.py --static-only --manage-hasp
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-import importlib.util
 import json
-import logging
 import os
 import sys
 import time
@@ -48,26 +45,21 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import aiohttp
+import spade
 
 HERE = Path(__file__).resolve().parent
-PROJECT_ROOT = HERE.parents[1]
-HA_DIR = PROJECT_ROOT / "ami_agents" / "environment" / "integration" / "HomeAssistant"
+sys.path.insert(0, str(HERE.parents[1]))
 
-# -- 0. The BEIA home, before the lab308e harness reads its own defaults ------------------
-# It fills only what is unset, so these win over prepare-adapter-env.sh's lab308e.
-os.environ.setdefault("AREAS", "peroni_22,garaj,telemetrie,invertoare,solaredge")
-os.environ.setdefault("SEMANTIC_CONFIG", str(HA_DIR / "homelab.yaml"))
-os.environ.setdefault("CLOCK_ENTITY", "sensor.sim_time")
-# The headless user logs in as an account the local Prosody already has (it
-# refuses in-band registration of a new one): the manual full-flow test's.
-os.environ.setdefault("E2E_RUNNER_JID", f"orchestrator@{os.getenv('SPADE_SERVER', 'localhost')}")
-
-_spec = importlib.util.spec_from_file_location(
-    "lab308e_run_cases", PROJECT_ROOT / "tests" / "e2e-lab308e" / "run_cases.py")
-base = importlib.util.module_from_spec(_spec)
-sys.modules[_spec.name] = base          # its dataclasses look their module up here
-_spec.loader.exec_module(base)          # also puts PROJECT_ROOT on sys.path
-
+# The harness sets the BEIA home's defaults and loads .env before the agents import.
+from tests.BEIA.harness import (  # noqa: E402
+    AgentStack,
+    CaseResult,
+    LLMCallCounter,
+    configure_logging,
+    discover_cases,
+    install_llm_counter,
+    require_env,
+)
 from ami_agents.agents.user_assistant.behaviours.plan_execution import (  # noqa: E402
     PlanExecutionBehaviour,
 )
@@ -122,44 +114,38 @@ class SimClock:
 
 # -- the harness -----------------------------------------------------------------------
 
-class BEIAHarness(base.Lab308eHarness):
-    """The lab308e harness for the BEIA home: simulator steps, the sim clock,
-    the static check, and the three BEIA assertions."""
+class BEIAHarness(AgentStack):
+    """The agents and HASP (`AgentStack`), plus what the BEIA cases need:
+    simulator steps, the sim clock, the static check, the BEIA assertions."""
 
     def __init__(self, args: argparse.Namespace, logger) -> None:
-        """The lab308e harness, plus the alert collector and the sim clock."""
+        """The agent stack, plus the alert collector and the sim clock."""
         super().__init__(args, logger)
         self.alerts: List[Tuple[float, str, str]] = []      # (when, plan, text)
-        self.clock = SimClock(self.yggdrasil_url)
+        self.clock = SimClock(self.hasp_url)
 
     # -- lifecycle ------------------------------------------------------------------------
 
-    async def start(self, cases=None) -> None:
-        """The lab308e start, plus a collector on the UA's alert hook."""
-        await super().start(cases)
+    async def start(self) -> None:
+        """The agent stack's start, plus a collector on the UA's alert hook."""
+        await super().start()
         self.assistant.alert_handlers.append(self._collect_alert)
 
     def _collect_alert(self, behaviour, alert) -> None:
         """P2's hook: every alert a plan raises, for `alert_raised` / `no_alert`."""
         self.alerts.append((time.monotonic(), behaviour.plan_id, alert.text))
 
-    async def _hard_reset_lab308e(self) -> None:
+    async def reset_world(self) -> None:
         """BEIA's reset: the simulator's own "Reset world", physics on, speed 1."""
         await self._set_sim({"button.sim_reset": "press", "switch.sim_running": "on",
                              "number.sim_speed": 1})
         await asyncio.sleep(2)
 
-    async def _stop_simulator_for_setup(self) -> None:
-        """The virtual lab runs on its own; nothing to stop."""
-
-    async def _start_simulator_for_execution(self) -> None:
-        """The virtual lab runs on its own; nothing to start."""
-
     # -- Home Assistant and the simulator -------------------------------------------------
 
     async def _ha_service(self, domain: str, service: str, data: Dict[str, Any]) -> None:
         """One HA service call (the simulator's entities are not HASP's)."""
-        token = base._require_env("HA_TOKEN")
+        token = require_env("HA_TOKEN")
         headers = {"Authorization": f"Bearer {token}"}
         async with aiohttp.ClientSession(headers=headers) as session:
             url = f"{self.ha_base_url}/api/services/{domain}/{service}"
@@ -185,12 +171,18 @@ class BEIAHarness(base.Lab308eHarness):
                 raise ValueError(f"cannot set simulator entity {entity_id}")
 
     async def _run_beia_steps(self, steps: List[Dict[str, Any]], *, phase: str) -> None:
-        """A case's steps: `sim` (simulator settings), `request` (HASP), `sleep`."""
+        """A case's steps: `sim` (simulator settings), `sleep`, else an HTTP
+        request (a HASP action); `phase` names where a failure happened."""
         for step in steps or []:
             if step.get("type") == "sim":
                 await self._set_sim(step.get("set") or {})
+            elif step.get("type") == "sleep":
+                await asyncio.sleep(float(step.get("seconds", 1.0)))
             else:
-                await self._run_steps([step], phase=phase)
+                try:
+                    await self.request_step(step)
+                except AssertionError as exc:
+                    raise AssertionError(f"{phase}: {exc}") from exc
 
     def _cancel_plans(self) -> None:
         """Stop every plan the case started: they are standing rules, they never
@@ -210,26 +202,26 @@ class BEIAHarness(base.Lab308eHarness):
                                    "model_name": self.model_name}
         timeout = float(case.get("response_timeout_seconds", self.response_timeout))
         started, started_perf = datetime.now().astimezone(), time.perf_counter()
-        base.LLMCallCounter.reset()
-        self._clear_in_memory_case_state()
+        LLMCallCounter.reset()
+        self.new_conversation()
         self.logger.info("Running BEIA case %s", name)
         behavioural = not self.args.static_only
 
         try:
             # 1. A known world (behavioural runs only: a static run moves nothing).
             if behavioural and not self.args.no_hard_reset:
-                await self._hard_reset_lab308e()
+                await self.reset_world()
             if behavioural:
                 await self._run_beia_steps(case.get("initial_state") or [], phase="initial_state")
                 await asyncio.sleep(float(case.get("pre_query_settle_seconds", 3)))
 
             # 2. The request, and the plan the agents propose for it.
-            with base.LLMCallCounter.phase("initial_prompt"):
+            with LLMCallCounter.phase("initial_prompt"):
                 await self.user.ask(str(case["query"]))
                 proposal = await self.user.wait_for_reply(timeout)
             details["transcript"].append({"role": "assistant", "phase": "proposal",
                                           "text": proposal})
-            self._capture_plan(details)
+            self.capture_plan(details)
 
             # 3. Check 1: the plan against the ground truth.
             details["static"] = score(details.get("plan"), case["ground_truth"])
@@ -249,7 +241,7 @@ class BEIAHarness(base.Lab308eHarness):
             # 5. Check 2: confirm, then play the stimuli on the simulated clock.
             await self._set_sim({"number.sim_speed": float(case.get("sim_speed", 10))})
             self.alerts.clear()
-            with base.LLMCallCounter.phase("confirmation"):
+            with LLMCallCounter.phase("confirmation"):
                 await self.user.ask(str(case.get("confirmation_text", "yes")))
                 with _suppress_timeout():
                     reply = await self.user.wait_for_reply(min(timeout, 120))
@@ -291,14 +283,14 @@ class BEIAHarness(base.Lab308eHarness):
         """The CaseResult, with timing and LLM counts."""
         details["started_at"] = started.isoformat()
         details["duration_seconds"] = round(time.perf_counter() - started_perf, 3)
-        details.update(base.LLMCallCounter.snapshot())
-        return base.CaseResult(case_path, passed, details)
+        details.update(LLMCallCounter.snapshot())
+        return CaseResult(case_path, passed, details)
 
     # -- assertions, on the simulated clock -----------------------------------------------
 
     async def _read(self, path: str) -> Any:
         """A HASP property's current value (None when HASP has none)."""
-        url = self._resolve_url(None, path)
+        url = self.resolve_url(path)
         async with aiohttp.ClientSession() as session:
             async with session.get(url) as resp:
                 body = await resp.text()
@@ -329,7 +321,7 @@ class BEIAHarness(base.Lab308eHarness):
 
     async def _evaluate_assertion(self, assertion: Dict[str, Any], details: Dict[str, Any]):
         """Property, `property_stays` and alert assertions, with timeouts in
-        simulated seconds; anything else as lab308e evaluates it."""
+        simulated seconds; ValueError for any other type."""
         kind = assertion.get("type")
         window = float(assertion.get("timeout_seconds", assertion.get("seconds", 60)))
         start = await self.clock.elapsed()
@@ -375,7 +367,7 @@ class BEIAHarness(base.Lab308eHarness):
             return {**assertion, "passed": (bool(raised) if kind == "alert_raised"
                                             else not raised), "alerts": raised}
 
-        return await super()._evaluate_assertion(assertion, details)
+        raise ValueError(f"unknown assertion type {kind!r}")
 
 
 class _suppress_timeout:
@@ -427,9 +419,11 @@ def write_results(results, path: Path) -> Path:
 
 
 def _parse_args(argv: List[str]) -> argparse.Namespace:
-    """The lab308e harness's options (it reads them), plus BEIA's."""
+    """The runner's options."""
     parser = argparse.ArgumentParser(description="Run the BEIA automation benchmark.")
-    parser.add_argument("--case-dir", default=str(HERE / "cases"))
+    # 1. Which cases, and how far to take them.
+    parser.add_argument("--case-dir", default=str(HERE / "cases"),
+                        help="Folder of case files (default: cases/).")
     parser.add_argument("--case", help="Run one case file.")
     parser.add_argument("--case-name", help="Run one case by its JSON 'name'.")
     parser.add_argument("--static-only", action="store_true",
@@ -438,20 +432,22 @@ def _parse_args(argv: List[str]) -> argparse.Namespace:
                         help="Run the behavioural check even for a plan that failed the static one.")
     parser.add_argument("--results", default=None,
                         help="JSONL results file (default results/beia-<timestamp>.jsonl).")
-    parser.add_argument("--response-timeout", type=float, default=900.0)
-    parser.add_argument("--discovery-timeout", type=float, default=300.0)
-    parser.add_argument("--settle-seconds", type=float, default=2.0)
-    parser.add_argument("--clear-signifiers", action="store_true")
-    parser.add_argument("--clear-signifiers-per-case", action="store_true")
-    parser.add_argument("--skip-prewarm", action="store_true")
-    parser.add_argument("--dump-prompts", action="store_true")
-    parser.add_argument("--prompt-dump-dir")
-    parser.add_argument("--no-hard-reset", action="store_true")
-    parser.add_argument("--manage-hasp", action="store_true")
-    parser.add_argument("--no-td-sosa", action="store_true")
-    parser.add_argument("--manage-simulator", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--hasp-host", default="0.0.0.0")
-    parser.add_argument("--service-start-timeout", type=float, default=30.0)
+    # 2. HASP and the agents.
+    parser.add_argument("--manage-hasp", action="store_true",
+                        help="Start HASP for the run and stop it after (else it must be running).")
+    parser.add_argument("--hasp-host", default="0.0.0.0", help="Host HASP binds to with --manage-hasp.")
+    parser.add_argument("--service-start-timeout", type=float, default=30.0,
+                        help="Seconds to wait for HASP to answer.")
+    parser.add_argument("--discovery-timeout", type=float, default=300.0,
+                        help="Seconds to wait for the EnvExplorer to discover the home.")
+    parser.add_argument("--response-timeout", type=float, default=900.0,
+                        help="Seconds to wait for the assistant's reply to a request.")
+    parser.add_argument("--skip-prewarm", action="store_true",
+                        help="Do not warm up the UserAssistant's execution engine at start.")
+    parser.add_argument("--clear-signifiers", action="store_true",
+                        help="Empty the agents' plan memory first, so every case is planned afresh.")
+    parser.add_argument("--no-hard-reset", action="store_true",
+                        help="Do not reset the simulated world before each behavioural case.")
     parser.add_argument("--log-level", default="INFO")
     return parser.parse_args(argv)
 
@@ -464,15 +460,13 @@ async def _async_main(args: argparse.Namespace) -> int:
         os.environ.setdefault("CLOCK_SOURCE", "http")
         os.environ.setdefault("CLOCK_URL", f"{hasp}/_clock")
     # 2. The cases, through one harness.
-    # The lab308e harness sets up logging; this run's lines are BEIA's own.
-    base._configure_logging(args.log_level)
-    logger = logging.getLogger("BEIARunner")
-    base._install_openai_call_counter()
-    cases = base._discover_cases(args)
+    logger = configure_logging(args.log_level)
+    install_llm_counter()
+    cases = discover_cases(args)
     harness = BEIAHarness(args, logger)
     results = []
     try:
-        await harness.start(cases)
+        await harness.start()
         for case_path in cases:
             results.append(await harness.run_case(case_path))
     finally:
@@ -502,7 +496,7 @@ def main() -> int:
         """The whole run, inside SPADE's event loop."""
         holder["code"] = await _async_main(args)
 
-    base.spade.run(run())
+    spade.run(run())
     return holder["code"]
 
 

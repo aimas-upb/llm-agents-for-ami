@@ -4,7 +4,7 @@
   "workspace_id": "garaj",
   "kind": "maintenance",
   "beia_original": "Blueair: Creste viteza daca PM2.5 din camera depaseste 25 µg/m³ timp de 5 minute. Revine la Auto cand scade sub 12 µg/m³ timp de 10 minute.",
-  "query": "In the garage, if PM2.5 stays above 25 µg/m³ for 5 minutes, turn the Blue Air purifier up to full speed. When it has stayed below 12 µg/m³ for 10 minutes, put it back on Auto.",
+  "query": "Whenever PM2.5 in the garage stays above 25 µg/m³ for 5 minutes, turn the Blue Air purifier up to full speed, and whenever it has stayed below 12 µg/m³ for 10 minutes, put it back on Auto.",
   "ground_truth": {
     "reads": [
       {

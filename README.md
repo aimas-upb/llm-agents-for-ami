@@ -167,6 +167,7 @@ Setup, every command, the config formats, outputs, and how to add another benchm
 | [docs/project-structure.md](docs/project-structure.md) | Directory layout and extension points |
 | [docs/evaluation-simuhome.md](docs/evaluation-simuhome.md) | Running the evaluation suite on SimuHome, and on new benchmarks |
 | [docs/evaluation-homebench.md](docs/evaluation-homebench.md) | Running the same suite on HomeBench: setup, the three subset configs, the three metric families and their caveats |
+| [tests/BEIA/README.md](tests/BEIA/README.md) | The BEIA automation benchmark: six standing rules for the BEIA living lab, scored statically and in the BEIA simulator |
 
 ---
 

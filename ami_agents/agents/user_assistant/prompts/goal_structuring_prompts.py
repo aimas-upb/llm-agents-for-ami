@@ -188,9 +188,9 @@ Give every goal an id G1, G2, … and every predicate an id P1, P2, … in the o
   - "filter" — "any / all … that are X": selects which candidates of the goal's device pool the goal applies to.
 - **applies_to**: the ids of the goals it conditions.
 - **connective**: "and" (default) or "or" — how it combines with the other predicates of the same role on the same goals ("while A and B" → both "and").
-- for a **trigger** only: **offset_text** (the span, e.g. "23 minutes"; null if none) and **offset_direction** ("after" | "before" | "held").
-  - "held" — the condition must stay true, without a break, for the whole span before the goal is due: for example "if PM2.5 stays above 25 for 5 minutes", "once nobody has been in the room for 10 minutes". It is not "after": "5 minutes after X" acts 5 minutes after X first happens, even if X has stopped since.
-  - A **recurrence** may carry the same two fields, with offset_direction "held" only: "whenever the humidity has been above 65% for 10 minutes".
+- for a **trigger** or a **recurrence**: **offset_text** (the span, e.g. "23 minutes"; null if none) and **offset_direction** ("after" | "before" | "held"; a recurrence takes "held" only).
+  - "held" — the condition must stay true, without a break, for the whole span before the goal is due: for example "if the office CO2 stays above 1000 ppm for 5 minutes", "once nobody has been in the room for 10 minutes". It is not "after": "5 minutes after X" acts 5 minutes after X first happens, even if X has stopped since.
+  - A held span does not decide the role; the words before the condition do. "whenever the front door has been open for 10 minutes" is a **recurrence** with offset_direction "held"; "once the front door has been open for 10 minutes" is a **trigger** with offset_direction "held".
 
 State a trigger or termination as the condition that BECOMES TRUE: "after I close it" is a trigger on "the light is off".
 
@@ -286,9 +286,9 @@ For example, "Dishwasher 1 in the kitchen is running; start dryer 1 in the bathr
 - G2 Normal dryness: timing {"starts": "after_goal", "ref_goal": "G1", "offset_text": null}
 - G3 start the cycle (operational state Running): timing {"starts": "after_goal", "ref_goal": "G2", "offset_text": null, "completes_with": "P1", "stated_end_time_text": "11:39"}
 
-For example, "In the garage, if PM2.5 stays above 25 µg/m³ for 5 minutes, turn the purifier up to full speed.":
-- P1 garage PM2.5 above 25: role "trigger", applies_to ["G1"], offset_text "5 minutes", offset_direction "held".
-- G1 purifier to 100%: timing {"starts": "on_trigger"}
+For example, "Whenever the office CO2 has stayed above 1000 ppm for 5 minutes, turn the ventilation up to full speed.":
+- P1 office CO2 above 1000: role "recurrence", applies_to ["G1"], offset_text "5 minutes", offset_direction "held".
+- G1 ventilation to 100%: timing {"starts": "on_trigger"}
 
 For example, "Alert me whenever the meter shows more than 3 kW imported or more than 3 kW exported.":
 - P1 more than 3 kW imported: role "recurrence", applies_to ["G1"], connective "or".
