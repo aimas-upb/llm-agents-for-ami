@@ -7,14 +7,15 @@ the old receiver can share one implementation rather than each keeping a copy,
 which is how the two drifted apart before.
 
 `behaviour` is whatever SPADE behaviour is asking; it supplies `agent`,
-`logger`, and `reply`.
+`logger`, and `reply(text, event)`. Answers go out as `UAEvent.ANSWER` (the
+default), failures as `UAEvent.ERROR`.
 """
 
 from __future__ import annotations
 
 import json
 
-from ...shared.models.messages import MessageType
+from ...shared.models.messages import MessageType, UAEvent
 from ...shared.utils.demo_log import demo
 from ...shared.utils.spade_rpc import rpc_call, RpcTimeoutError
 from .behaviours.capability_answer import CapabilityAnswerBehaviour
@@ -37,7 +38,7 @@ async def answer_capabilities_query(behaviour, msg, thread: str, conv,
     """
     explorer_jid = behaviour.agent.target_jids.get("explorer")
     if not explorer_jid:
-        await behaviour.reply("Error: EnvExplorer is not configured.")
+        await behaviour.reply("Error: EnvExplorer is not configured.", UAEvent.ERROR)
         conv.phase = ConversationPhase.IDLE
         return
 
@@ -61,10 +62,10 @@ async def answer_capabilities_query(behaviour, msg, thread: str, conv,
         await behaviour.reply(
             await capabilities_reply(behaviour, response, extraction, text_intent))
     except RpcTimeoutError:
-        await behaviour.reply("Timeout querying environment capabilities. Please try again.")
+        await behaviour.reply("Timeout querying environment capabilities. Please try again.", UAEvent.ERROR)
     except Exception as exc:
         behaviour.logger.error("Capability query failed: %s", exc, exc_info=True)
-        await behaviour.reply(f"Error querying capabilities: {exc}")
+        await behaviour.reply(f"Error querying capabilities: {exc}", UAEvent.ERROR)
 
     conv.phase = ConversationPhase.IDLE
 
@@ -107,7 +108,7 @@ async def answer_state_query(behaviour, msg, thread: str, conv,
     """
     explorer_jid = behaviour.agent.target_jids.get("explorer")
     if not explorer_jid:
-        await behaviour.reply("Error: EnvExplorer is not configured.")
+        await behaviour.reply("Error: EnvExplorer is not configured.", UAEvent.ERROR)
         conv.phase = ConversationPhase.IDLE
         return
 
@@ -130,10 +131,10 @@ async def answer_state_query(behaviour, msg, thread: str, conv,
         await behaviour.reply(
             await state_reply(behaviour, response, extraction, text_intent))
     except RpcTimeoutError:
-        await behaviour.reply("Timeout querying environment state. Please try again.")
+        await behaviour.reply("Timeout querying environment state. Please try again.", UAEvent.ERROR)
     except Exception as exc:
         behaviour.logger.error("State query failed: %s", exc, exc_info=True)
-        await behaviour.reply(f"Error querying state: {exc}")
+        await behaviour.reply(f"Error querying state: {exc}", UAEvent.ERROR)
 
     conv.phase = ConversationPhase.IDLE
 

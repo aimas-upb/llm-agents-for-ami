@@ -1,0 +1,35 @@
+# Demo viewer profile: lab 308e (lights, blinds, AC, air quality), through
+# Home Assistant and HASP. Loaded by demo_viewer/profiles.py;
+# ${VAR:-default} reads the environment.
+
+name: "Lab 308e"
+
+# The environment.yaml entry the agents load (CURRENT_ENVIRONMENT).
+environment: "lab308"
+
+# The HASP entry point of the environment's knowledge graph.
+platform_root: "${YGGDRASIL_URL:-http://localhost:8080/}"
+
+home_assistant:
+  url: "${HA_BASE_URL:-http://localhost:8123}"
+  dashboard_path: "/home/overview"
+
+# Plans read the system clock (the lab308e simulator runs in real time).
+env_vars:
+  CLOCK_SOURCE: "system"
+
+live_chat:
+  confirmation_timeout: 600
+
+sequence:
+  # The lab308e end-to-end requests, in file-name order.
+  requests_from_cases: "tests/e2e-lab308e/cases/*.json"
+  confirmation_timeout: 5
+  request_timeout: 300
+
+discovery_timeout: 300
+
+prerequisites:
+  - "Prosody (XMPP) on :5222"
+  - "Home Assistant on :8123 with the lab308e area"
+  - "HASP on :8080 with AREAS=lab308e"

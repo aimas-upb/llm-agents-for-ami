@@ -31,6 +31,14 @@ Two SPADE details this relies on:
 - A state that sets no next state kills the FSM (spade/behaviour.py:763), which
   is how DONE tears the machine down. The corollary is that a waiting state MUST
   register a self-transition, or the first idle poll ends the request.
+
+Every reply to the user is tagged with what it is (`ua_event`, a `UAEvent`) and
+the request it belongs to (`active_request_id`). For example, a plan summary
+goes out as `ua_event=plan_proposal`; the client answers "yes" carrying the
+same `active_request_id` and no `message_type`, so only this FSM receives it.
+The steps also report to `agent.requests` (segmentation, structured goals,
+clarifications, the proposed plan), which is what an observer such as the demo
+viewer reads instead of the log.
 """
 
 from __future__ import annotations
@@ -43,8 +51,11 @@ from typing import Any, Dict, List, Optional
 from spade.behaviour import FSMBehaviour, State
 
 from ....shared.models.messages import (
+    META_CLARIFIES,
     META_REQUEST_ID,
+    META_UA_EVENT,
     MessageType,
+    UAEvent,
     new_plan_id,
 )
 from ....shared.utils.demo_log import demo
@@ -100,8 +111,9 @@ class _RequestState(State):
     def conv(self) -> ConversationState:
         return self.request.conv
 
-    async def reply(self, text: str) -> None:
-        await self.request.reply(text)
+    async def reply(self, text: str, event: UAEvent = UAEvent.ANSWER) -> None:
+        """Reply to the user on this request, tagged as `event`."""
+        await self.request.reply(text, event)
 
 
 class SegmentingState(_RequestState):
@@ -118,7 +130,8 @@ class SegmentingState(_RequestState):
 
         if not atomic_intents:
             await self.reply(
-                "I couldn't understand your request. Could you rephrase?")
+                "I couldn't understand your request. Could you rephrase?",
+                UAEvent.NO_PLAN)
             request.finish("failed")
             self.set_next_state(DONE)
             return
@@ -221,7 +234,8 @@ class ExtractingState(_RequestState):
                 len(unavailable), unavailable)
             await self.reply(
                 "I couldn't get a description of the environment, so I can't "
-                "act on: " + "; ".join(f"\"{t}\"" for t in unavailable))
+                "act on: " + "; ".join(f"\"{t}\"" for t in unavailable),
+                UAEvent.NO_PLAN)
 
         parsed: List[Any] = []
         for behaviour in goal_structuring:
@@ -235,6 +249,12 @@ class ExtractingState(_RequestState):
                 f"{json.dumps(behaviour.result.to_wire_dict(), indent=2)}"))
             parsed.append(behaviour.result)
 
+        # Goal structuring is a result an observer shows (for example the
+        # demo viewer's log), so it is reported once for all goals.
+        if parsed:
+            request.agent.requests.note_goals(
+                request.request_id, [s.to_wire_dict() for s in parsed])
+
         # A goal only the user can resolve -- naming no device ("turn it off"),
         # no action ("the fan"), or one of several rooms -- never reaches the
         # InteractionSolver; the user is asked instead.
@@ -245,8 +265,15 @@ class ExtractingState(_RequestState):
             self.logger.info(demo(
                 f"[GOAL] Clarification needed, not planned: "
                 f"{[s.intent_text for s in unclear]}"))
+            # Recorded before asking, so an answer that arrives at once
+            # already finds the goals it clarifies.
+            request.agent.requests.note_clarification(
+                request.request_id,
+                [s.intent_text for s in unclear],
+                [questions[id(s)] for s in unclear])
             await self.reply("\n".join(
-                f"About \"{s.intent_text}\": {questions[id(s)]}" for s in unclear))
+                f"About \"{s.intent_text}\": {questions[id(s)]}" for s in unclear),
+                UAEvent.CLARIFICATION)
             if not parsed:
                 request.finish("clarification_needed")
                 self.set_next_state(DONE)
@@ -255,7 +282,8 @@ class ExtractingState(_RequestState):
         if not parsed:
             # Rephrasing cannot help when the environment was the problem.
             if len(unavailable) < len(goals):
-                await self.reply("Could not parse your request. Could you rephrase?")
+                await self.reply("Could not parse your request. Could you rephrase?",
+                                 UAEvent.NO_PLAN)
             request.finish("failed")
             self.set_next_state(DONE)
             return
@@ -277,7 +305,8 @@ class AwaitingPlanState(_RequestState):
             self.logger.info(demo(
                 "Goal handling failed: missing solver JID for thread=%s"),
                 request.thread)
-            await self.reply("Error: InteractionSolver is not configured.")
+            await self.reply("Error: InteractionSolver is not configured.",
+                             UAEvent.ERROR)
             request.finish("failed")
             self.set_next_state(DONE)
             return
@@ -312,19 +341,39 @@ class AwaitingPlanState(_RequestState):
         except RpcTimeoutError:
             self.logger.info(demo("Goal request timed out: thread=%s timeout=%s"),
                              request.thread, timeout)
-            await self.reply("Planning timed out. Could you try again?")
+            await self.reply("Planning timed out. Could you try again?",
+                             UAEvent.ERROR)
             request.finish("failed")
             self.set_next_state(DONE)
             return
         except Exception as exc:  # noqa: BLE001 - reported to the user
             self.logger.error("Goal request failed: %s", exc)
-            await self.reply(f"Planning failed: {exc}")
+            await self.reply(f"Planning failed: {exc}", UAEvent.ERROR)
             request.finish("failed")
             self.set_next_state(DONE)
             return
 
         request.plan_body = result.body
         self.set_next_state(SUMMARIZING)
+
+
+def clarification_texts(plan_obj: Dict[str, Any]) -> List[str]:
+    """The goal texts of the plan's `requires_clarification` entries.
+
+    Recorded with the questions so the user's answer can be merged with the
+    goal it clarifies. A single-tree plan, or an entry without text, adds none.
+    """
+    plans = plan_obj.get("plans")
+    if not isinstance(plans, list):
+        return []
+    texts = []
+    for entry in plans:
+        if isinstance(entry, dict) and entry.get("requires_clarification"):
+            intent = entry.get("intent") or {}
+            text = intent.get("text_intent") if isinstance(intent, dict) else None
+            if text:
+                texts.append(text)
+    return texts
 
 
 def split_clarifications(plan_obj: Dict[str, Any]):
@@ -388,18 +437,22 @@ class SummarizingState(_RequestState):
 
         plan_obj = coerce_plan_dict(request.plan_body)
         if not plan_obj:
-            await self.reply("I received an unusable plan. Could you try again?")
+            await self.reply("I received an unusable plan. Could you try again?",
+                             UAEvent.NO_PLAN)
             request.finish("failed")
             self.set_next_state(DONE)
             return
 
         # Goals the solver could not choose devices for come back as
         # clarification entries: ask about those, and go on with the rest.
+        unclear_texts = clarification_texts(plan_obj)
         plan_obj, questions = split_clarifications(plan_obj)
         if questions:
             self.logger.info(demo(
                 f"[PLAN] Clarification needed for {len(questions)} goal(s)"))
-            await self.reply("\n".join(questions))
+            request.agent.requests.note_clarification(
+                request.request_id, unclear_texts, questions)
+            await self.reply("\n".join(questions), UAEvent.CLARIFICATION)
             if not plan_obj.get("plans"):
                 request.finish("clarification_needed")
                 self.set_next_state(DONE)
@@ -410,7 +463,7 @@ class SummarizingState(_RequestState):
         plan_obj, unplanned = split_unplanned(plan_obj)
         if unplanned:
             self.logger.info(demo(f"[PLAN] {len(unplanned)} goal(s) not planned"))
-            await self.reply("\n".join(unplanned))
+            await self.reply("\n".join(unplanned), UAEvent.NO_PLAN)
             if not plan_obj.get("plans"):
                 request.finish("failed")
                 self.set_next_state(DONE)
@@ -439,13 +492,19 @@ class SummarizingState(_RequestState):
             request.agent, self.logger,
             canonical if isinstance(canonical, str) else json.dumps(plan_obj))
         self.conv.plan_summary = summary
-        await self.reply(summary)
+        request.agent.requests.note_plan_proposal(
+            request.request_id, plan_obj, summary)
 
+        # A read-only plan runs without asking, so its summary is an answer,
+        # not a proposal the client should offer approve / reject for.
         if request.auto_confirms(plan_obj):
+            await self.reply(summary, UAEvent.ANSWER)
             self.logger.info(demo(
                 f"Read-only plan auto-confirmed: request={request.request_id}"))
             self.set_next_state(SUBMITTING)
             return
+
+        await self.reply(summary, UAEvent.PLAN_PROPOSAL)
 
         self.conv.phase = ConversationPhase.AWAITING_CONFIRMATION
         request.start_confirmation_window()
@@ -453,9 +512,18 @@ class SummarizingState(_RequestState):
 
 
 class AwaitingConfirmationState(_RequestState):
-    """Wait for yes/no — and self-loop, or the FSM dies on the first idle poll."""
+    """Wait for yes/no — and self-loop, or the FSM dies on the first idle poll.
+
+    The answer reaches this state only if it carries this request's
+    `active_request_id` (sent out on the proposal) and no
+    `message_type=llm`: SPADE hands a message to every behaviour whose template
+    matches, and `message_type=llm` would also start a new request. When no
+    answer comes within `planning.confirmation_timeout`, the plan is assumed
+    confirmed.
+    """
 
     async def run(self) -> None:
+        """Advance on yes, end on no, nag on anything else, or keep waiting."""
         request = self.request
 
         msg = await self.receive(timeout=1)
@@ -465,7 +533,7 @@ class AwaitingConfirmationState(_RequestState):
             if text in REJECT_TOKENS:
                 self.logger.info(demo(
                     f"Plan rejected by user: request={request.request_id}"))
-                await self.reply("Okay, I won't do that.")
+                await self.reply("Okay, I won't do that.", UAEvent.PLAN_REJECTED)
                 self.conv.clear_plan()
                 self.conv.phase = ConversationPhase.IDLE
                 request.finish("rejected")
@@ -476,7 +544,8 @@ class AwaitingConfirmationState(_RequestState):
                 return
             # Anything else on this thread is a new request, not an answer.
             await self.reply(
-                "I still need a yes or no on the plan I proposed.")
+                "I still need a yes or no on the plan I proposed.",
+                UAEvent.PLAN_PROPOSAL)
             self.set_next_state(AWAITING_CONFIRMATION)
             return
 
@@ -577,9 +646,25 @@ class UserRequestBehaviour(FSMBehaviour):
     def conv(self) -> ConversationState:
         return self.agent.get_conversation(self.thread)
 
-    async def reply(self, text: str) -> None:
+    async def reply(self, text: str, event: UAEvent = UAEvent.ANSWER) -> None:
+        """Send `text` to the user, tagged with what it is and which request.
+
+        Built from the last message received, so it goes to whoever spoke, on
+        their thread. The tags are set explicitly rather than inherited:
+        - `message_type=llm`: the last message may be a confirmation answer,
+          which deliberately carries none;
+        - `ua_event` and `active_request_id`: the client's cue for how to show
+          the reply and where to send the user's answer;
+        - `clarifies_request` is dropped, being the client's own tag.
+        """
         reply = self.last_message.make_reply()
         reply.body = text
+        reply.set_metadata("message_type", "llm")
+        reply.set_metadata(META_UA_EVENT, UAEvent(event).value)
+        reply.set_metadata(META_REQUEST_ID, self.request_id)
+        metadata = getattr(reply, "metadata", None)
+        if isinstance(metadata, dict):
+            metadata.pop(META_CLARIFIES, None)
         await self.send(reply)
 
     def finish(self, outcome: str) -> None:

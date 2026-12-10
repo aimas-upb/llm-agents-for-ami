@@ -1,0 +1,47 @@
+# Demo viewer profile: the BEIA living lab (garage, SolarEdge, inverters, ...),
+# played by the BEIA simulator through Home Assistant and HASP.
+# Loaded by demo_viewer/profiles.py; ${VAR:-default} reads the environment.
+# Setup and operation: tests/BEIA/docs/demo-viewer.md.
+
+name: "BEIA living lab"
+
+# The environment.yaml entry the agents load (CURRENT_ENVIRONMENT).
+environment: "lab308"
+
+# The HASP entry point of the environment's knowledge graph. The agents
+# discover the home from here; the viewer's KG buttons open it.
+platform_root: "${YGGDRASIL_URL:-http://localhost:8080/}"
+
+# The Home Assistant dashboard shown next to the chat (proxied by the viewer).
+home_assistant:
+  url: "${HA_BASE_URL:-http://localhost:8123}"
+  dashboard_path: "/home/overview"
+
+# Set for the agents while they run, and put back when they stop.
+# Plans read the time from the simulator's clock, served by HASP.
+env_vars:
+  CLOCK_SOURCE: "http"
+  CLOCK_URL: "${HASP_URL:-http://localhost:8080}/_clock"
+
+live_chat:
+  # Seconds a proposed plan waits for the user's yes / no before it is
+  # assumed confirmed.
+  confirmation_timeout: 600
+
+sequence:
+  # The six BEIA benchmark requests, in case order (A1 ... A6).
+  requests_from_cases: "tests/BEIA/cases/*.json"
+  # A plan is accepted automatically; this is only the fallback window.
+  confirmation_timeout: 5
+  # Seconds one request may take before the sequence moves on.
+  request_timeout: 300
+
+discovery_timeout: 300
+
+# Shown on the start page; the order is the start order.
+prerequisites:
+  - "Prosody (XMPP) on :5222"
+  - "MQTT broker on :1883"
+  - "Home Assistant on :8123"
+  - "The BEIA simulator (sensor.sim_time ticking)"
+  - "HASP on :8080 with the BEIA areas"

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!--
+  The KG explorer: the environment's knowledge graph, walked node by node from
+  its platform root. Behaviour in static/js/kg.js; data from /api/kg/resource.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AmI HMAS – KG explorer</title>
+<link rel="stylesheet" href="/static/css/viewer.css">
+</head>
+<body class="kg">
+
+<header>
+  <h1>AmI HMAS <span>KG explorer</span> — <span id="kg-profile">…</span></h1>
+  <div class="group">
+    <button id="kg-back" disabled>← Back</button>
+    <button id="kg-home">⌂ Platform root</button>
+    <input id="kg-url" size="60" title="A resource IRI on the platform">
+    <button id="kg-go">Open</button>
+    <a id="kg-raw-link" class="btn" target="_blank" rel="noopener">Raw Turtle</a>
+  </div>
+</header>
+
+<main>
+  <div id="crumbs"></div>
+  <div id="kg-error"></div>
+  <div id="kg-info" class="dt"></div>
+  <div id="kg-nodes"></div>
+</main>
+
+<script src="/static/js/kg.js"></script>
+</body>
+</html>

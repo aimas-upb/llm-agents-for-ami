@@ -31,6 +31,34 @@ META_CONVERSATION_ID = "conversation_id"
 META_REQUEST_ID = "active_request_id"
 META_PLAN_ID = "ami_plan_id"
 
+# -- UserAssistant <-> user dialog keys ------------------------------------
+# Every message the UA sends to the user carries `ua_event` (a `UAEvent`
+# value), so a client can tell a plan proposal from a clarification or a
+# result without reading the text. Replies that belong to a request also carry
+# META_REQUEST_ID; a client answers a plan proposal by echoing it, WITHOUT
+# `message_type=llm`, so only that request's FSM receives the answer.
+META_UA_EVENT = "ua_event"
+# Set by the client on its answer to a clarification: the id of the request
+# that asked. The UA then re-runs the unclear goals with the answer appended.
+META_CLARIFIES = "clarifies_request"
+
+
+class UAEvent(str, Enum):
+    """What a message from the UserAssistant to the user is.
+
+    For example, a client renders `plan_proposal` with approve/reject buttons,
+    routes the user's next words to the waiting request, and treats
+    `no_plan` as the end of a request.
+    """
+
+    ANSWER = "answer"                    # a query answered, or a read-only plan run
+    CLARIFICATION = "clarification"      # a question only the user can resolve
+    PLAN_PROPOSAL = "plan_proposal"      # a plan awaiting yes / no
+    NO_PLAN = "no_plan"                  # the request ends without a plan
+    PLAN_REJECTED = "plan_rejected"      # acknowledgement of the user's "no"
+    EXECUTION_NOTICE = "execution_notice"  # a plan finished, stopped or failed
+    ERROR = "error"                      # the UA itself failed (timeout, missing peer)
+
 
 def new_correlation_id() -> str:
     """Create a new correlation id for request/response pairs."""

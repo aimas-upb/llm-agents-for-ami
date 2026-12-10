@@ -21,6 +21,8 @@ from ...shared.models.messages import (
     MessageType,
     META_CORRELATION_ID,
     META_CONVERSATION_ID,
+    META_UA_EVENT,
+    UAEvent,
     ensure_correlation_id,
     extract_conversation_id,
     serialize_body,
@@ -193,18 +195,24 @@ class UserAssistantAgent(Agent, IAgent):
 
         A plan finishing is not an answer to anything: the request that asked
         for it ended at confirmation, possibly minutes ago. So the notice is
-        addressed to the user directly, on the thread the plan belongs to.
+        addressed to the user directly (`target_jids["user"]`), on the thread
+        the plan belongs to, tagged `ua_event=execution_notice`. Returns
+        without sending when no user JID is configured.
         """
         from spade.message import Message
 
+        # 1. Nobody to tell: a headless deployment sets no user JID.
         user_jid = self.target_jids.get("user")
         if not user_jid:
             self.logger.debug(f"No user JID configured; dropping notice: {text}")
             return
+
+        # 2. Address the user on the plan's thread, tagged as a notice.
         msg = Message(to=str(user_jid))
         if thread and thread != "__default__":
             msg.thread = thread
         msg.set_metadata("message_type", "llm")
+        msg.set_metadata(META_UA_EVENT, UAEvent.EXECUTION_NOTICE.value)
         msg.body = text
         await self.plan_manager.send(msg)
 

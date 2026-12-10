@@ -20,11 +20,13 @@ Six home-automation rules for the BEIA living lab, given to the AmI HMAS agents 
 - [Running the tests](#running-the-tests)
 - [Results](#results)
 - [Which LLMs are used](#which-llms-are-used)
+- [The demo viewer](#the-demo-viewer): chat with the lab, or replay the six requests, in a web page
 - [Troubleshooting](docs/troubleshooting.md)
 
 More detail:
 - [docs/test-cases.md](docs/test-cases.md): every case, its ground truth and its timeline.
 - [docs/evaluation.md](docs/evaluation.md): how the checks work, the simulated clock, the results format, adding a case.
+- [docs/demo-viewer.md](docs/demo-viewer.md): starting and operating the demo viewer on this lab.
 
 ## Setup
 
@@ -192,6 +194,23 @@ LLM interaction_solver.llm_planning: model=gpt-6-luna reasoning_effort=low
 
 `OPENAI_MODEL` and `OPENAI_REASONING_EFFORT`, when set, override every task. `OPENAI_BASE_URL` points every agent at another OpenAI-compatible endpoint.
 
+## The demo viewer
+
+The demo viewer (`demo_viewer/`) is a web page for the same lab. It offers:
+- **live chat** with the agents, where you answer their questions and approve their plans;
+- a **sequence** mode, which sends the six requests above in order and accepts every plan.
+
+The page shows the lab's Home Assistant dashboard, the chat, and a log of each request's results: segmentation, goal structure and final plans. It also opens the lab's knowledge graph from its platform root.
+
+It needs the same services as the benchmark ([Before each run](#before-each-run)), plus one XMPP account for itself. Then:
+
+```bash
+conda run --no-capture-output -n ami-agents python demo_viewer/server.py --profile beia
+# open http://localhost:8765/demo
+```
+
+How to start it, and everything it shows, is in [docs/demo-viewer.md](docs/demo-viewer.md).
+
 ## Files in this folder
 
 | File | What it is |
@@ -203,4 +222,4 @@ LLM interaction_solver.llm_planning: model=gpt-6-luna reasoning_effort=low
 | `reference_plans.py` | a correct plan per case, used by the unit tests |
 | `score_plans.py` | re-scores saved results |
 | `results/` | the runs' results |
-| `docs/` | the detailed pages linked above |
+| `docs/` | the detailed pages linked above, including the demo viewer's ([docs/demo-viewer.md](docs/demo-viewer.md)) |

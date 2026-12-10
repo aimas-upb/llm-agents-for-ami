@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!--
+  The demo viewer page. Behaviour in static/js/app.js; styles in static/css/viewer.css.
+  Layout: header (profile, agents, mode, KG buttons) / status line /
+          dashboard (Home Assistant, if the profile has one) | chat | web log / footer.
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AmI HMAS – Demo Viewer</title>
+<link rel="stylesheet" href="/static/css/viewer.css">
+</head>
+<body>
+
+<header>
+  <h1>AmI HMAS <span>Demo Viewer</span> — <span id="profile-name">…</span></h1>
+
+  <div class="group">
+    <select id="profile-select" title="Environment profile (choose while the agents are stopped)"></select>
+    <span id="badge-platform" class="badge">Platform</span>
+    <span id="badge-ha" class="badge hidden">Home Assistant</span>
+  </div>
+
+  <div class="group">
+    <label class="ck"><input type="checkbox" id="clear-memory"> Clear memory</label>
+    <button id="btn-start" class="go">▶ Start agents</button>
+    <button id="btn-stop" class="halt" disabled>■ Stop agents</button>
+  </div>
+
+  <div class="group">
+    <div class="seg">
+      <button id="mode-live" class="active">💬 Live chat</button>
+      <button id="mode-sequence">📋 Sequence</button>
+    </div>
+    <button id="btn-seq-run" class="go hidden" disabled>▶ Run sequence</button>
+    <button id="btn-seq-stop" class="halt hidden" disabled>■ Stop sequence</button>
+  </div>
+
+  <div class="group">
+    <a id="kg-raw" class="btn" target="_blank" rel="noopener" title="The platform root, as served (Turtle)">KG (Turtle)</a>
+    <a id="kg-walk" class="btn" href="/demo/kg" target="_blank" rel="noopener" title="Walk the environment graph node by node">KG explorer</a>
+    <button id="btn-dashboard" title="Show or hide the Home Assistant dashboard">Dashboard</button>
+  </div>
+</header>
+
+<div id="status-line">Connecting…</div>
+
+<main>
+  <section class="pane" id="dashboard-pane">
+    <div class="pane-head"><span>Home Assistant</span></div>
+    <iframe id="ha-frame" allow="*"></iframe>
+  </section>
+
+  <section class="pane" id="chat-pane">
+    <div class="pane-head"><span>Chat</span><span id="chat-mode">live chat</span></div>
+    <div id="chat"></div>
+    <div id="pending" class="hidden">
+      <span id="pending-text"></span>
+      <button id="btn-cancel-clarification" class="hidden">Not answering</button>
+    </div>
+    <div id="input-row">
+      <textarea id="input" rows="1" placeholder="Type a request… (Enter to send, Shift+Enter for a new line)" disabled></textarea>
+      <button id="btn-send" disabled>Send</button>
+    </div>
+  </section>
+
+  <section class="pane" id="log-pane">
+    <div class="pane-head"><span>Results log</span><button id="btn-clear-log" title="Clear this view (the debug log file keeps everything)">Clear view</button></div>
+    <div id="log"></div>
+  </section>
+</main>
+
+<footer>
+  <span>Debug log: <code id="debug-log">—</code></span>
+  <span id="socket-state">○ not connected</span>
+</footer>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>
