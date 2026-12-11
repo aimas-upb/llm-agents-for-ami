@@ -24,7 +24,9 @@ from ami_agents.shared.utils.namespaces import HOMEONT
 # benchmark/worker functions (or run_cases.py) are imported or called.
 from tests.hasp.hasp_lab308e_benchmark import HA_DIR, ROOT, ha_urls, install_home, prepare_environment
 from tests.simuhome.bench.execution import run_immediate
-from tests.simuhome.bench.stubs import Home, DEFAULT_MAX_ARTIFACTS, DEFAULT_MAX_ACTION_AFFORDANCES
+from tests.simuhome.bench.stubs import (
+    Home, DEFAULT_MAX_ARTIFACTS, DEFAULT_MAX_ACTION_AFFORDANCES,
+    DEFAULT_MAX_PROPERTY_AFFORDANCES)
 from ami_agents.agents.env_explorer.utils.data_formatting import format_capabilities_detailed_rdf
 
 RESET = json.loads((Path(__file__).parent / "lab308e-reset.json").read_text())
@@ -52,7 +54,9 @@ class HASPHome(Home):
             artifacts={name: SimpleNamespace(thing_description=SimpleNamespace(rdf=ttl))
                        for name, ttl in artifact_ttls.items()},
             actuation_max_artifacts=int(actuation.get("max_artifacts", DEFAULT_MAX_ARTIFACTS)),
-            actuation_max_actions=int(actuation.get("max_action_affordances", DEFAULT_MAX_ACTION_AFFORDANCES)))
+            actuation_max_actions=int(actuation.get("max_action_affordances", DEFAULT_MAX_ACTION_AFFORDANCES)),
+            actuation_max_properties=int(actuation.get("max_property_affordances",
+                                                       DEFAULT_MAX_PROPERTY_AFFORDANCES)))
         self.turtle = format_capabilities_detailed_rdf(self.agent)
 
     def rooms_of_location(self, location_class):

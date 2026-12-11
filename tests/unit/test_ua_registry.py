@@ -178,6 +178,20 @@ class TestPlanRegistry:
         assert {r.plan_id for r in reg.for_request("req-2")} == {"plan-3"}
         assert len(reg.for_conversation("thread-a")) == 3
 
+    def test_note_acted_stamps_when_the_plan_last_acted(self):
+        """`note_acted` records the plan's latest action, shown as "last
+        triggered" for a plan that keeps watching; unknown ids are ignored."""
+        # 1. Not acted yet: no time in the record or its snapshot.
+        reg = PlanRegistry()
+        reg.register(make_plan())
+        assert reg.get("plan-1").snapshot()["last_acted_at"] is None
+
+        # 2. Acted: the time is stamped, and an unknown id does not raise.
+        reg.note_acted("plan-1")
+        reg.note_acted("nope")
+        assert reg.get("plan-1").last_acted_at is not None
+        assert reg.get("plan-1").snapshot()["last_acted_at"]
+
     def test_active_excludes_finished(self):
         reg = PlanRegistry()
         reg.register(make_plan("plan-1"))

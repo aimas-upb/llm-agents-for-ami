@@ -149,13 +149,15 @@ async def format_query_response(agent, logger, raw_data: str, user_text: str) ->
 
 async def fetch_goal_context(agent, logger, goal_text: str,
                              with_properties: bool = False,
-                             with_environment: bool = False) -> str:
+                             with_environment: bool = False,
+                             with_actions: bool = True) -> str:
     """Fetch the goal context for one goal from EnvExplorer via RPC.
 
     EnvExplorer scopes it to the rooms or device families `goal_text` names
     once the home is too large to send whole; the flags add what devices
-    report and each room's environment variables. Returns "" when the context
-    cannot be had -- there is no other environment description to fall back on.
+    report and each room's environment variables, or leave the actions out
+    (a question that only reads). Returns "" when the context cannot be had --
+    there is no other environment description to fall back on.
     """
     explorer_jid = agent.target_jids.get("explorer")
     if not explorer_jid:
@@ -168,7 +170,8 @@ async def fetch_goal_context(agent, logger, goal_text: str,
             request_type=MessageType.ENV_CAPABILITIES_REQUEST.value,
             body={"detail_level": "goal_context", "goal_text": goal_text,
                   "with_properties": with_properties,
-                  "with_environment": with_environment},
+                  "with_environment": with_environment,
+                  "with_actions": with_actions},
             expect_type=MessageType.ENV_CAPABILITIES_RESPONSE.value,
             timeout=agent.rpc_call_timeout,
         )
@@ -185,7 +188,7 @@ async def fetch_goal_context(agent, logger, goal_text: str,
     text = payload.get("text") or ""
     logger.info(demo(
         f"Goal context fetched (properties={with_properties}, "
-        f"environment={with_environment}): rule={scope.get('rule')} "
+        f"environment={with_environment}, actions={with_actions}): rule={scope.get('rule')} "
         f"workspaces={scope.get('workspaces', [])} chars={len(text)}"))
     return text
 

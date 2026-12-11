@@ -1,0 +1,56 @@
+{
+  "signifier_id": "sig-e3acfbbb7460",
+  "kind": "explicit",
+  "key": {
+    "goal_specificity": "explicit",
+    "location_class": "homeont:Garage",
+    "artifact_class": "homeont:AirConditioner",
+    "artifact_name": "lg_garaj_hvac",
+    "affordance_class": "saref:SetAbsoluteLevelCommand",
+    "affordance_name": "climate_set_temperature",
+    "goal_effect": "set",
+    "target_value_text": "24 degrees",
+    "target_value_is_percentage": false
+  },
+  "key_digest": "64241ac55cc56fcf2a08ccbc64f7cb2d5e57526177734d758319c18f39051294",
+  "created_at": "2026-12-11T11:09:50.085924Z",
+  "workspace_id": null,
+  "intent_text": "make the temperature in the garaj 24 degrees",
+  "goal": {
+    "goal_specificity": "explicit",
+    "goal_kind": "achievement",
+    "intent_text": "make the temperature in the garaj 24 degrees",
+    "location_class": "homeont:Garage",
+    "artifact_class": "homeont:AirConditioner",
+    "artifact_name": "lg_garaj_hvac",
+    "affordance_class": "saref:SetAbsoluteLevelCommand",
+    "parent_class": "saref:Command",
+    "affordance_name": "climate_set_temperature",
+    "parameter_name": null,
+    "goal_effect": "set",
+    "target_value_text": "24 degrees",
+    "target_value_determined": null,
+    "target_value_is_percentage": false,
+    "quantifier": null
+  },
+  "tree": {
+    "name": "set_garaj_temperature_to_24",
+    "type": "sequence",
+    "children": [
+      {
+        "name": "set_temperature",
+        "type": "action",
+        "artifact": "lg_garaj_hvac",
+        "affordance": "climate_set_temperature",
+        "affordance_class": "saref:SetAbsoluteLevelCommand",
+        "parameters": {
+          "temperature": 24
+        },
+        "action_url": "http://localhost:8080/workspaces/garaj/artifacts/lg_garaj_hvac/actions/climate_set_temperature"
+      }
+    ]
+  },
+  "context": null,
+  "used": null,
+  "shacl_shapes": null
+}

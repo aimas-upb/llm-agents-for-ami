@@ -22,7 +22,10 @@ Every construct of a dependency `GoalStructure` maps to a fixed pattern
                     it has held that long without a break (`_held`)
     placement       after_goal / with_goal followers, and goals that complete
                     with a goal and have no start of their own, hang off their
-                    referenced goal; heads run side by side under the root;
+                    referenced goal; an after_goal follower conditioned by every
+                    predicate of its goal runs inside that goal's wrappers (one
+                    predicate, one sequence), any other after it; heads run
+                    side by side under the root;
                     a goal that completes_with a PREDICATE (finish when an event
                     does) and has no start of its own is a head: it starts once
                     the event's remaining time is no more than its own run
@@ -185,6 +188,7 @@ class _Compiler:
         self.notes: List[str] = []
         self.started_keys: Dict[str, str] = {}      # goal -> key of its start time
         self.placed: set = set()
+        self.applied: set = set()                    # predicates an enclosing goal's wrapper applies
 
     # -- runtime -----------------------------------------------------------
 
@@ -258,7 +262,42 @@ class _Compiler:
         return node
 
     def _role(self, gid: str, role: str) -> List[str]:
-        return [pid for pid, p in self.preds.items() if p.role == role and gid in p.applies_to]
+        """The predicates of `role` that condition goal `gid`, less those an
+        enclosing goal's wrapper already applies: a goal run inside its
+        predecessor's sequence is not conditioned twice."""
+        return [pid for pid, p in self.preds.items()
+                if p.role == role and gid in p.applies_to and pid not in self.applied]
+
+    def _inside(self, gid: str) -> List[str]:
+        """The after-followers of `gid` conditioned by every predicate that
+        conditions `gid`: the next steps of the same sequence ("whenever it is
+        warmer than 26, turn on the AC and set it to 21"). They run inside
+        gid's wrappers; the other followers run after them."""
+        mine = [p for p in self.preds.values() if gid in p.applies_to]
+        if not mine:
+            return []
+        return [fid for fid in self._followers(gid, "after_goal")
+                if all(fid in p.applies_to for p in mine)]
+
+    def _steps(self, gid: str) -> Dict[str, Any]:
+        """Body(G), then the followers that share G's predicates (`_inside`).
+        The followers are built with G's predicates marked applied, so G's
+        wrappers condition the whole sequence once."""
+        # 1. No follower shares G's predicates: the body alone.
+        body = self._body(gid)
+        inside = self._inside(gid)
+        if not inside:
+            return body
+        # 2. The followers' groups, with G's predicates marked applied.
+        saved = self.applied
+        self.applied = saved | {pid for pid, p in self.preds.items() if gid in p.applies_to}
+        chains = [c for c in (self._after_chain(gid, fid) for fid in inside) if c is not None]
+        self.applied = saved
+        if not chains:
+            return body
+        # 3. G first, then its followers (side by side when several).
+        after = chains[0] if len(chains) == 1 else _par_all(f"after {gid}", chains)
+        return _seq(f"{gid} then", [body, after])
 
     def _joined(self, pids: List[str], negate: bool = False) -> Dict[str, Any]:
         """Several predicates of one role: and -> sequence, or -> selector."""
@@ -413,7 +452,7 @@ class _Compiler:
 
     def _unit(self, gid: str) -> Dict[str, Any]:
         """U(G) = Guard(Ends(Body(G)))."""
-        return self._guard(gid, self._ends(gid, self._body(gid)))
+        return self._guard(gid, self._ends(gid, self._steps(gid)))
 
     # -- start (§6) -------------------------------------------------------
 
@@ -571,7 +610,7 @@ class _Compiler:
         loop = _one("repeat", f"{gid}: whenever {'+'.join(pids)}", _seq(f"{gid}: once", [
             self._wait_or_held(gid, pids),
             _one("ignore_failure", f"{gid}: a failed run does not stop later ones",
-                 self._guard(gid, self._body(gid))),
+                 self._guard(gid, self._steps(gid))),
             self._wait(pids, negate=True)]))
         stops = self._stops(gid)
         if not stops:
@@ -708,8 +747,12 @@ class _Compiler:
         if same:
             groups = [self._group(wid, with_start=False) for wid in same]
             tail.append(groups[0] if len(groups) == 1 else _seq(f"{gid} then on its device", groups))
+        # Followers that share G's predicates are already inside G (`_steps`);
+        # the rest run after G's wrappers.
+        inside = self._inside(gid)
         afters = [a for a in (self._after_chain(gid, fid)
-                              for fid in self._followers(gid, "after_goal")) if a is not None]
+                              for fid in self._followers(gid, "after_goal")
+                              if fid not in inside) if a is not None]
         if afters:
             tail.append(afters[0] if len(afters) == 1 else _par_all(f"after {gid}", afters))
         if tail:

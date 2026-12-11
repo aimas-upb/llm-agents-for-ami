@@ -47,6 +47,7 @@ from ami_agents.agents.env_explorer.behaviors.value_retrieval_behaviour import (
 from ami_agents.agents.env_explorer.utils.actuation_context import (
     DEFAULT_MAX_ACTION_AFFORDANCES,
     DEFAULT_MAX_ARTIFACTS,
+    DEFAULT_MAX_PROPERTY_AFFORDANCES,
 )
 from ami_agents.agents.env_explorer.utils.data_formatting import (
     format_capabilities_detailed_rdf,
@@ -141,7 +142,9 @@ class Home:
                 for room, devices in self.rooms.items() for device in devices},
             actuation_max_artifacts=int(actuation.get("max_artifacts", DEFAULT_MAX_ARTIFACTS)),
             actuation_max_actions=int(actuation.get("max_action_affordances",
-                                                    DEFAULT_MAX_ACTION_AFFORDANCES)))
+                                                    DEFAULT_MAX_ACTION_AFFORDANCES)),
+            actuation_max_properties=int(actuation.get("max_property_affordances",
+                                                       DEFAULT_MAX_PROPERTY_AFFORDANCES)))
         # What the ISA asks for with ENV_CAPABILITIES (detailed): the whole home.
         self.turtle = format_capabilities_detailed_rdf(self.agent)
 

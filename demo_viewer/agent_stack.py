@@ -53,6 +53,8 @@ log = logging.getLogger("demo_viewer.agents")
 Progress = Callable[[str], Awaitable[None]]
 # listener(request_id, kind, data) — RequestRegistry events.
 RequestListener = Callable[[str, str, Dict[str, Any]], None]
+# on_alert(plan_id, conversation_id, text) — an alert a running plan raised.
+AlertListener = Callable[[str, Optional[str], str], None]
 
 
 # -- helpers ------------------------------------------------------------------------
@@ -115,20 +117,24 @@ class AgentStack:
     """The agents for one profile: started once, stopped once."""
 
     def __init__(self, profile: Profile, *, on_reply: ReplyHandler,
-                 on_request_event: RequestListener, progress: Progress) -> None:
+                 on_request_event: RequestListener, progress: Progress,
+                 on_alert: Optional[AlertListener] = None) -> None:
         self.profile = profile
         self.on_reply = on_reply
         self.on_request_event = on_request_event
         self.progress = progress
+        self.on_alert = on_alert
 
-        # XMPP accounts: the agents' as in the harnesses; the web user's own
-        # (it must exist on the server, or the server must allow registration).
+        # XMPP accounts: the agents' as in the harnesses; the web user's is
+        # the profile's `user_jid` (an existing account), DEMO_VIEWER_JID only
+        # when the profile names none.
         self.xmpp_server = os.getenv("SPADE_SERVER", "localhost")
         self.password = os.getenv("SPADE_PASSWORD", "password")
         self.explorer_jid = f"env_explorer@{self.xmpp_server}"
         self.assistant_jid = f"user_assistant@{self.xmpp_server}"
         self.solver_jid = f"interaction_solver@{self.xmpp_server}"
-        self.user_jid = os.getenv("DEMO_VIEWER_JID", f"web_interface@{self.xmpp_server}")
+        self.user_jid = profile.user_jid or os.getenv(
+            "DEMO_VIEWER_JID", f"web_interface@{self.xmpp_server}")
 
         self.explorer: Optional[EnvExplorerAgent] = None
         self.assistant: Optional[UserAssistantAgent] = None
@@ -208,6 +214,9 @@ class AgentStack:
             target_jids={"explorer": self.explorer_jid})
         self.set_confirmation_timeout(confirmation_timeout)
         self.assistant.requests.listeners.append(self.on_request_event)
+        # A plan's alerts reach the viewer too, not only the terminal.
+        if self.on_alert is not None:
+            self.assistant.alert_handlers.append(self._deliver_alert)
 
         # 3. Start order: the solver must hear EnvExplorer's discovery notice.
         for name, agent in (("InteractionSolver", self.solver),
@@ -235,6 +244,11 @@ class AgentStack:
             self.user_jid, os.getenv("DEMO_VIEWER_PASSWORD") or self.password,
             assistant_jid=self.assistant_jid, on_reply=self.on_reply)
         await self.user.start(auto_register=True)
+
+    def _deliver_alert(self, behaviour: Any, alert: Any) -> None:
+        """The UA's alert handler (`AlertBehaviour.act`): hands the viewer the
+        plan, its conversation and what the alert says."""
+        self.on_alert(behaviour.plan_id, behaviour.conversation_id, alert.text)
 
     async def stop(self) -> None:
         """Stop every agent that started (best effort), and put the

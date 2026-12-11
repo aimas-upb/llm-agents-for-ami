@@ -43,6 +43,7 @@ from .behaviors import (
 from .utils.actuation_context import (
     DEFAULT_MAX_ACTION_AFFORDANCES,
     DEFAULT_MAX_ARTIFACTS,
+    DEFAULT_MAX_PROPERTY_AFFORDANCES,
 )
 
 
@@ -53,6 +54,7 @@ _TIMEOUTS = {
 _ACTUATION_CONTEXT_DEFAULTS = {
     "max_artifacts": DEFAULT_MAX_ARTIFACTS,
     "max_action_affordances": DEFAULT_MAX_ACTION_AFFORDANCES,
+    "max_property_affordances": DEFAULT_MAX_PROPERTY_AFFORDANCES,
 }
 
 
@@ -120,12 +122,16 @@ class EnvExplorerAgent(Agent, IAgent):
             self.config.get("experience_engine", {}).get("shacl_validation_enabled", "false")
         ).lower() == "true"
 
-        # Scoping thresholds for the goal parser's actuation-only context
+        # Scoping thresholds for the parsers' goal context: artifacts, and
+        # action affordances (goals) or property affordances (state questions).
         actuation_config = self.config.get("actuation_context", {})
         self.actuation_max_artifacts = int(actuation_config.get(
             "max_artifacts", _ACTUATION_CONTEXT_DEFAULTS["max_artifacts"]))
         self.actuation_max_actions = int(actuation_config.get(
             "max_action_affordances", _ACTUATION_CONTEXT_DEFAULTS["max_action_affordances"]))
+        self.actuation_max_properties = int(actuation_config.get(
+            "max_property_affordances",
+            _ACTUATION_CONTEXT_DEFAULTS["max_property_affordances"]))
 
     async def setup(self):
         """Set up the agent behaviors and templates."""

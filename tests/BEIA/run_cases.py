@@ -19,7 +19,7 @@ waits on a plan already known to be wrong.
 
 Time. The plan's waits ("held for 5 minutes") read the agents' plan clock. For
 step 2 it is the simulator's: the virtual lab publishes `sensor.sim_time`, HASP
-serves it at `/_clock` (CLOCK_ENTITY), and the agents read it
+serves it at `/_clock` (the `beia` profile's clock_entity), and the agents read it
 (CLOCK_SOURCE=http, CLOCK_URL=<hasp>/_clock). Stimuli times and assertion
 timeouts are simulated seconds too, so `number.sim_speed` (a case's
 `sim_speed`) shortens the whole run.
@@ -95,7 +95,7 @@ class SimClock:
                     raise RuntimeError(
                         f"no simulated clock at {self.url} ({resp.status}: {body}); is the "
                         f"BEIA virtual lab running, with sensor.sim_time, and HASP started "
-                        f"with CLOCK_ENTITY=sensor.sim_time?")
+                        f"with --profile beia?")
         return datetime.fromisoformat(body["iso"])
 
     async def start(self) -> None:

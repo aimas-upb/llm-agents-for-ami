@@ -7,13 +7,15 @@ as it is, by exact equality (`ami_agents/shared/memory/src/storage/memory_store.
 
     kind              goal                          key fields
     explicit          explicit                      goal_specificity, location_class,
+                                                    device_group*,
                                                     artifact_class, artifact_name,
                                                     affordance_class, affordance_name,
                                                     parameter_name*, goal_effect,
                                                     target_value_text,
                                                     target_value_is_percentage
     incomplete        incomplete, action named      goal_specificity, location_class,
-                      (no name / class / room)      artifact_class, affordance_class,
+                      (no name / class / room)      device_group*,
+                                                    artifact_class, affordance_class,
                                                     affordance_name, parameter_name*,
                                                     target_value_text,
                                                     target_value_is_percentage, quantifier
@@ -54,10 +56,16 @@ class SignifierKey:
 
 
 def _fields(goal: GoalSpec, names) -> Dict[str, Any]:
+    """The key's fields from the goal, plus the two that count only when set."""
     key = {name: getattr(goal, name) for name in names}
     # The parameter is part of the key only when the goal names one.
     if goal.parameter_name is not None:
         key["parameter_name"] = goal.parameter_name
+    # Likewise a device group: two goals differing only by group are different
+    # goals, while a goal in a room keeps the key it was recorded under before
+    # groups existed.
+    if goal.device_group is not None:
+        key["device_group"] = goal.device_group
     return key
 
 

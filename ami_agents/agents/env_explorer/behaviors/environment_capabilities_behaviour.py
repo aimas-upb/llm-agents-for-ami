@@ -54,6 +54,7 @@ class EnvironmentCapabilitiesBehaviour(CyclicBehaviour):
                 body.get("goal_text"),
                 with_properties=bool(body.get("with_properties")),
                 with_environment=bool(body.get("with_environment")),
+                with_actions=bool(body.get("with_actions", True)),
                 detail_level=detail_level,
             )
         else:
@@ -85,11 +86,15 @@ class EnvironmentCapabilitiesBehaviour(CyclicBehaviour):
 
     def _generate_goal_context_payload(self, goal_text, with_properties=False,
                                        with_environment=False,
+                                       with_actions=True,
                                        detail_level="goal_context"):
         """The goal context, scoped to `goal_text` when one is given.
 
-        See `utils/actuation_context.py` for the view and the scoping rules.
+        Returns the payload sent back: the scope, the context and its text, or
+        an error. See `utils/actuation_context.py` for the view, its switches
+        (`with_actions` off for a question that reads only) and the scoping.
         """
+        # 1. The view: the discovered graph, scoped to the goal, then built.
         try:
             graph = discovered_graph(
                 self.agent.artifacts.values(),
@@ -100,12 +105,15 @@ class EnvironmentCapabilitiesBehaviour(CyclicBehaviour):
                 graph, goal_text,
                 max_artifacts=self.agent.actuation_max_artifacts,
                 max_actions=self.agent.actuation_max_actions,
+                max_properties=self.agent.actuation_max_properties,
                 with_properties=with_properties,
+                with_actions=with_actions,
             )
             context = build_actuation_context(
                 graph, artifacts,
                 with_properties=with_properties,
                 with_environment=with_environment,
+                with_actions=with_actions,
             )
         except Exception as e:
             self.agent.logger.error(f"Error building goal context: {e}", exc_info=True)
@@ -115,9 +123,11 @@ class EnvironmentCapabilitiesBehaviour(CyclicBehaviour):
                 "detail_level": detail_level,
             }
 
+        # 2. What was chosen, for the log; then the payload.
         self.agent.logger.info(demo(
             f"Goal context for {goal_text!r} "
-            f"(properties={with_properties}, environment={with_environment}): "
+            f"(properties={with_properties}, environment={with_environment}, "
+            f"actions={with_actions}): "
             f"rule={scope.get('rule')} "
             f"rooms={scope.get('matched_rooms', [])} "
             f"devices={scope.get('matched_devices', [])} "

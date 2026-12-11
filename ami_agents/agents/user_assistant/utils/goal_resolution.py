@@ -8,11 +8,12 @@ cases are `shared/utils/incomplete_goals.py`'s):
                          from the InteractionSolver ("turn it off"; "the fan")
     NO_LOCATION          its devices are looked up by class and action:
                            one device         -> promoted to explicit
-                           one room class     -> that room is filled in
-                           several room classes, goal means "all" -> left as is,
+                           one place          -> that place is filled in (a
+                                                 room class or a device group)
+                           several places, goal means "all" -> left as is,
                                                  the solver plans every device
-                           several room classes, goal means "one" -> marked for
-                                                 clarification (which room?)
+                           several places, goal means "one" -> marked for
+                                                 clarification (which one?)
     NO_CLASS, NO_NAME    looked up; one device and one action -> promoted to
                          explicit, otherwise left for the solver to choose
     VALUE_ONLY           not looked up: without an action nothing can be
@@ -64,7 +65,20 @@ from ....shared.utils.incomplete_goals import (
 
 def _names_something(location: Optional[str], device_class: Optional[str],
                      device_name: Optional[str]) -> bool:
+    """Whether a place, a device class or a device name is given -- something
+    a lookup can start from. `location` is a room class or a group name."""
     return bool(location or device_class or device_name)
+
+
+def _where(item: Any) -> str:
+    """Where a goal's or predicate's device is, as words for a question: " in
+    the living room" for a room class, " in Invertoare" for a device group,
+    "" when neither is known."""
+    if item.location_class:
+        return f" in the {_words(item.location_class)}"
+    if item.device_group:
+        return f" in {item.device_group}"
+    return ""
 
 
 def _words(curie: Optional[str]) -> str:
@@ -94,7 +108,7 @@ def _missing_device_question(goal: GoalSpec, names: List[str]) -> str:
     """The question for a named device the home does not have: what was looked
     for, where, and the devices of that kind there, when there are any."""
     kind = _words(goal.artifact_class) or "device"
-    room = f" in the {_words(goal.location_class)}" if goal.location_class else ""
+    room = _where(goal)
     question = f"I can't find the {kind} you named{room}."
     if names:
         question += f" It has: {', '.join(names)}. Which do you mean?"
@@ -106,7 +120,7 @@ def unmatched_question(goal: GoalSpec) -> Optional[str]:
     have (`unmatched_device`), or asks a device for a change none of its actions
     can make (`unmatched_action`); None for any other goal. Such a goal is never
     completed with another device, however capable."""
-    room = f" in the {_words(goal.location_class)}" if goal.location_class else ""
+    room = _where(goal)
     # 1. The device itself is not there: the user's words for it.
     if goal.unmatched_device:
         device = goal.unmatched_device.strip()
@@ -148,7 +162,7 @@ def clarification_question(goal: GoalSpec) -> Optional[str]:
         return "Which device do you mean, and in which room?"
     if case == NO_ACTION:
         device = goal.artifact_name or _words(goal.artifact_class) or "device"
-        room = f" in the {_words(goal.location_class)}" if goal.location_class else ""
+        room = _where(goal)
         return f"What should I do with the {device}{room}?"
     return None
 
@@ -185,6 +199,7 @@ def goal_query(goal: GoalSpec) -> Optional[Dict[str, Any]]:
     payload: Dict[str, Any] = {
         "text_intent": goal.intent_text,
         "location_class": goal.location_class,
+        "device_group": goal.device_group,
         "device_class": goal.artifact_class,
         "artifact_name": goal.artifact_name,
     }
@@ -206,15 +221,31 @@ def _unique(entries: List[Dict[str, Any]], with_affordance: bool) -> Optional[Di
     return entries[0]
 
 
+def _fill_place(item: Any, entry: Dict[str, Any]) -> None:
+    """Give a goal or predicate with no place the place of the entry's device:
+    its room class, or its device group's name -- never both
+    (`shared/utils/workspace_scope.py`)."""
+    if item.location_class or item.device_group:
+        return
+    item.location_class = entry.get("workspace_class")
+    if not item.location_class:
+        item.device_group = entry.get("device_group")
+
+
 def _locate(goal: GoalSpec, entries: List[Dict[str, Any]]) -> None:
-    """A goal missing its room, found on several devices: one room class fills
-    it in; several are fine for "all" and a question for "one"."""
-    rooms = sorted({e["workspace_class"] for e in entries if e.get("workspace_class")})
-    if len(rooms) == 1:
-        goal.location_class = rooms[0]
-    elif len(rooms) > 1 and goal.quantifier != "all":
-        goal.clarification = ("Which room do you mean: "
-                              + " or ".join(f"the {_words(r)}" for r in rooms) + "?")
+    """A goal missing its place, found on several devices: one place (a room
+    class or a device group) fills it in; several are fine for "all" and a
+    question for "one"."""
+    # 1. The distinct places of the devices found, rooms and groups alike.
+    places = sorted({(e.get("workspace_class"), e.get("device_group")) for e in entries
+                     if e.get("workspace_class") or e.get("device_group")}, key=str)
+    # 2. One place fills the goal; several, for a goal meaning one device, ask.
+    if len(places) == 1:
+        goal.location_class, goal.device_group = places[0]
+    elif len(places) > 1 and goal.quantifier != "all":
+        goal.clarification = ("Which do you mean: "
+                              + " or ".join(f"the {_words(room)}" if room else group
+                                            for room, group in places) + "?")
 
 
 def apply_goal_resolution(goal: GoalSpec, response: Dict[str, Any]) -> bool:
@@ -241,12 +272,12 @@ def apply_goal_resolution(goal: GoalSpec, response: Dict[str, Any]) -> bool:
     # 1. One device: fill the gaps from it, and promote when nothing is left.
     entry = _unique(entries, bool(goal.affordance_class))
     if entry is not None:
-        goal.location_class = goal.location_class or entry.get("workspace_class")
+        _fill_place(goal, entry)
         goal.artifact_class = goal.artifact_class or entry.get("artifact_type")
         goal.artifact_name = goal.artifact_name or entry.get("artifact_name")
         goal.affordance_name = goal.affordance_name or entry.get("affordance_name")
-        if all((goal.location_class, goal.artifact_class, goal.artifact_name,
-                goal.affordance_class, goal.affordance_name)):
+        if all((goal.location_class or goal.device_group, goal.artifact_class,
+                goal.artifact_name, goal.affordance_class, goal.affordance_name)):
             goal.goal_specificity = "explicit"
             goal.quantifier = None
             return True
@@ -276,12 +307,13 @@ def predicate_query(predicate: PredicateSpec) -> Optional[Dict[str, Any]]:
         return _environment_query(predicate)
     if predicate.predicate_subject != "device_property":
         return None
-    if not _names_something(predicate.location_class, predicate.artifact_class,
-                            predicate.artifact_name):
+    if not _names_something(predicate.location_class or predicate.device_group,
+                            predicate.artifact_class, predicate.artifact_name):
         return None
     payload: Dict[str, Any] = {
         "text_intent": predicate.predicate_text,
         "location_class": predicate.location_class,
+        "device_group": predicate.device_group,
         "device_class": predicate.artifact_class,
         "artifact_name": predicate.artifact_name,
     }
@@ -322,21 +354,31 @@ def _apply_environment_resolution(predicate: PredicateSpec,
 def apply_predicate_resolution(predicate: PredicateSpec,
                                response: Dict[str, Any]) -> bool:
     """Fill the predicate from a unique answer and mark it explicit; with several
-    candidates, make sure it carries a quantifier. True if promoted."""
+    candidates, make sure it carries a quantifier. True if promoted.
+
+    The property is filled only when the lookup asked for one (the predicate
+    has its property_class): a lookup by device alone lists every property of
+    that device, and the first of them is not the one the condition reads.
+    The planner's profiling step names it instead."""
+    # 1. The lookup's entries; an environment predicate is filled its own way.
     entries = (response.get("entries") or []) if response.get("outcome") == "found" else []
     if predicate.predicate_subject == "environment_property":
         return _apply_environment_resolution(predicate, entries)
+    # 2. One device (and one property, when asked for) or nothing to fill.
     entry = _unique(entries, bool(predicate.property_class))
     if entry is None:
         if len({e.get("artifact_name") for e in entries}) > 1:
             # Reading several devices is safe: the condition quantifies over them.
             predicate.quantifier = predicate.quantifier or "any"
         return False
-    predicate.location_class = predicate.location_class or entry.get("workspace_class")
+    # 3. The device from the entry; its property only if the lookup was for it.
+    _fill_place(predicate, entry)
     predicate.artifact_class = predicate.artifact_class or entry.get("artifact_type")
     predicate.artifact_name = predicate.artifact_name or entry.get("artifact_name")
-    predicate.property_name = predicate.property_name or entry.get("affordance_name")
-    if all((predicate.location_class, predicate.artifact_class,
+    if predicate.property_class:
+        predicate.property_name = predicate.property_name or entry.get("affordance_name")
+    # 4. Explicit once place (room or group), device and property are all known.
+    if all((predicate.location_class or predicate.device_group, predicate.artifact_class,
             predicate.artifact_name, predicate.property_class,
             predicate.property_name)):
         predicate.predicate_specificity = "explicit"

@@ -50,9 +50,9 @@ from rdflib.namespace import RDF, RDFS
 
 from ....shared.models.goal_structure import GoalSpec
 from ....shared.utils.vocabulary import vocabulary
+from ....shared.utils.workspace_scope import workspace_place, workspace_scope
 from ....shared.utils.namespaces import (
     HCTL,
-    HMAS,
     HTV,
     HOMEONT,
     JS,
@@ -63,6 +63,7 @@ from ....shared.utils.namespaces import (
     TD,
     TDSOSA,
     action_types,
+    class_iris,
     expand,
     in_namespace,
     shorten,
@@ -102,7 +103,7 @@ class SpecificCapabilityContext:
 # Primitives: finding devices
 # --------------------------------------------------------------------------
 
-_ARTIFACT_QUERY = "\n" + sparql_prefixes("td", "hmas", "homeont") + """\
+_ARTIFACT_QUERY = "\n" + sparql_prefixes("td", "hmas", "homeont", "rdfs") + """\
 SELECT DISTINCT ?artifact WHERE {
   ?artifact a hmas:Artifact .
   %(name_block)s
@@ -114,26 +115,40 @@ SELECT DISTINCT ?artifact WHERE {
 
 def find_artifacts(graph: Graph, name: Optional[str] = None,
                    cls: Optional[str] = None,
-                   location_cls: Optional[str] = None) -> List[URIRef]:
-    """The devices matching whichever of title, class and room class are given.
+                   location_cls: Optional[str] = None,
+                   group: Optional[str] = None) -> List[URIRef]:
+    """The devices matching whichever of title, class, and place -- room class
+    or device group name -- are given.
 
     Each filter is pasted into the query only when given, and is then a
     required pattern. Classes match at any level up to their root, because the
     graph was closed under subclass inference when fetched. Values are passed
     as query bindings, never pasted into the query text.
     """
+    # 1. The device's own title.
     bindings: Dict[str, Any] = {}
     blocks = {"name_block": "", "class_block": "", "location_block": ""}
     if name:
         blocks["name_block"] = "?artifact td:title ?name ."
         bindings["name"] = Literal(name)
-    if cls:
-        blocks["class_block"] = "?artifact a ?cls ."
-        bindings["cls"] = URIRef(expand(cls))
+    # 2. Its class. A device named by several classes (a 2-in-1,
+    #    "homeont:AirPurifier, homeont:Dehumidifier") must have each of them.
+    classes = class_iris(cls)
+    blocks["class_block"] = " ".join(f"?artifact a ?cls{i} ." for i in range(len(classes)))
+    for i, iri in enumerate(classes):
+        bindings[f"cls{i}"] = iri
+
+    # 3. Its place: the workspace containing it, reached by room class or by
+    #    group name (`workspace_scope`).
+    if location_cls or group:
+        blocks["location_block"] = workspace_scope(
+            "?artifact", "?workspace",
+            location="?locationCls" if location_cls else None,
+            group="?groupName" if group else None)
     if location_cls:
-        blocks["location_block"] = ("?workspace hmas:contains ?artifact ; "
-                                    "homeont:hasSpace ?space . ?space a ?locationCls .")
         bindings["locationCls"] = URIRef(expand(location_cls))
+    if group:
+        bindings["groupName"] = Literal(group)
     rows = graph.query(_ARTIFACT_QUERY % blocks, initBindings=bindings)
     return sorted({row.artifact for row in rows}, key=str)
 
@@ -193,13 +208,14 @@ def device_classes(graph: Graph, artifact: Any) -> Optional[str]:
 
 def device_location(graph: Graph, artifact: Any) -> Optional[str]:
     """The most specific homeont class of the space the device's workspace
-    stands for (homeont:Kitchen), as a CURIE."""
-    for workspace in sorted(graph.subjects(HMAS.contains, artifact), key=str):
-        for space in sorted(graph.objects(workspace, HOMEONT.hasSpace), key=str):
-            types = _homeont_types(graph, space)
-            if types:
-                return types[0]
-    return None
+    stands for (homeont:Kitchen), as a CURIE; None for a device in a group."""
+    return workspace_place(graph, artifact)[0]
+
+
+def device_group(graph: Graph, artifact: Any) -> Optional[str]:
+    """The name of the device group the device's workspace stands for
+    ("Invertoare"); None for a device in a room."""
+    return workspace_place(graph, artifact)[1]
 
 
 def _command_types(graph: Graph, action: Any) -> List[str]:
@@ -393,6 +409,7 @@ def goal_brief(goal: GoalSpec) -> str:
     else:
         lines = ["- devices: " + (goal.artifact_class or "any device")
                  + (f" in a {goal.location_class}" if goal.location_class else "")
+                 + (f" in the \"{goal.device_group}\" group" if goal.device_group else "")
                  + (f" -- {_QUANTIFIER_WORDS[goal.quantifier]}"
                     if goal.quantifier in _QUANTIFIER_WORDS else "")]
     if goal.affordance_name:
@@ -428,7 +445,7 @@ def _explicit_achievement(graph: Graph, goal: GoalSpec) -> Optional[SpecificCapa
     if not goal.artifact_name:
         return None
     devices = find_artifacts(graph, goal.artifact_name, goal.artifact_class,
-                             goal.location_class)
+                             goal.location_class, goal.device_group)
     if len(devices) != 1:
         return None
     (device,) = devices
@@ -446,7 +463,7 @@ def _incomplete_achievement(graph: Graph, goal: GoalSpec) -> Optional[SpecificCa
     None when no device fits: there is nothing to plan against.
     """
     devices = find_artifacts(graph, goal.artifact_name, goal.artifact_class,
-                             goal.location_class)
+                             goal.location_class, goal.device_group)
     if not devices:
         return None
     affordances: List[Dict[str, Any]] = []

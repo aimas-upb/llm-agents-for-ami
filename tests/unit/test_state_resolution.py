@@ -18,6 +18,7 @@ from ami_agents.agents.env_explorer.utils.state_resolution import (
     build_query,
     load_vocabulary,
     resolve_state_request,
+    scope_lines,
 )
 
 REPO = Path(__file__).resolve().parents[2]
@@ -310,16 +311,30 @@ class TestVocabularyIsRequired:
 
 class TestQueryComposition:
     def test_slots_are_omitted_when_absent(self):
+        """The place pattern (`workspace_scope`) appears only when a place is
+        given; the device class only when a class is."""
+        # 1. A room: the workspace's place, tested by the room's class.
         with_location = build_query(
             location_class="homeont:Kitchen",
             property_class="homeont:CompartmentTemperature")
-        assert "homeont:isSpaceOfWorkspace" in with_location
+        assert "homeont:hasSpace|homeont:hasGroup ?place" in with_location
+        assert "?place a homeont:Kitchen ." in with_location
 
+        # 2. No place: no place pattern at all.
         without_location = build_query(
             device_class="homeont:Freezer",
             property_class="homeont:CompartmentTemperature")
-        assert "homeont:isSpaceOfWorkspace" not in without_location
+        assert "?place" not in without_location
         assert "a/rdfs:subClassOf* homeont:Freezer" in without_location
+
+    def test_a_group_is_reached_by_name_through_the_same_path(self):
+        """A device group is a workspace's place like a room, tested by its
+        name; the room class and group name are never both in one query."""
+        lines = "\n".join(scope_lines(None, None, group="Invertoare"))
+        assert "?ws hmas:contains ?artifact ." in lines
+        assert "homeont:hasSpace|homeont:hasGroup ?place" in lines
+        assert '?place rdfs:label "Invertoare" .' in lines
+        assert "?place a " not in lines
 
     def test_device_class_is_a_path_not_an_exact_type(self):
         """An intermediate class must still reach its subclasses.
@@ -343,7 +358,7 @@ class TestQueryComposition:
         query = build_query(location_class="homeont:Kitchen",
                             property_class="homeont:OnOff")
         assert "?artifact td:title ?artTitle" in query
-        assert "?space rdfs:label ?spaceLabel ." in query
+        assert "?place rdfs:label ?placeLabel ." in query
         # The names are required; only the make and model are OPTIONAL, being
         # facts a Thing Description may legitimately omit.
         assert "OPTIONAL { ?artifact schema:manufacturer" in query

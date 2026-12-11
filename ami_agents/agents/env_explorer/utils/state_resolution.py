@@ -22,11 +22,12 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from rdflib import Graph, URIRef
+from rdflib import Graph, Literal, URIRef
 from rdflib.namespace import RDF
 
 from ....shared.utils.namespaces import HOMEONT, SAREF, SOSA, domain_types, sparql_prefixes
 from ....shared.utils.vocabulary import vocabulary
+from ....shared.utils.workspace_scope import workspace_scope
 
 # Rendering IRIs back as CURIEs keeps the response speaking the same vocabulary
 # the request arrived in -- a caller that sent `homeont:AirTemperature` should
@@ -217,13 +218,23 @@ def discovered_graph(artifacts, workspaces, logger=None) -> Graph:
 
 
 def scope_lines(location_class: Optional[str],
-                 device_class: Optional[str]) -> List[str]:
-    """The location and device constraints both queries share."""
+                 device_class: Optional[str],
+                 group: Optional[str] = None) -> List[str]:
+    """The place and device constraints every state and capability query
+    shares.
+
+    The place is the device's workspace, reached by room class or by group
+    name (`workspace_scope`); its name is projected as `?placeLabel` either
+    way, so an answer can say where the device is.
+    """
     lines: List[str] = []
-    if location_class:
-        lines.append(f"  ?space a {location_class} ; homeont:isSpaceOfWorkspace ?ws .")
-        lines.append("  ?space rdfs:label ?spaceLabel .")
-        lines.append("  ?ws hmas:contains ?artifact .")
+    # 1. The place: the workspace containing the device, and its name.
+    if location_class or group:
+        lines.append("  " + workspace_scope(
+            "?artifact", "?ws", location=location_class,
+            group=Literal(group).n3() if group else None))
+        lines.append("  ?place rdfs:label ?placeLabel .")
+    # 2. The device's class.
     if device_class:
         # A path, so an intermediate class (`saref:Appliance`) still reaches its
         # subclasses instead of matching only an exact assertion.
@@ -268,7 +279,7 @@ def build_query(
     body = "\n".join(lines)
     projection = "?artifact ?artTitle ?pc ?name ?target ?manufacturer ?model"
     if location_class:
-        projection += " ?spaceLabel"
+        projection += " ?placeLabel"
     return (
         f"{SPARQL_PREFIXES}\n"
         f"SELECT DISTINCT {projection} WHERE {{\n{body}\n}}"
@@ -278,22 +289,26 @@ def build_query(
 def build_artifact_query(
     location_class: Optional[str] = None,
     device_class: Optional[str] = None,
+    group: Optional[str] = None,
 ) -> str:
     """The same scope, without requiring an affordance.
 
     Answers "is this device here at all, and what is it?" -- which is a
     different question from "what can it tell me", and the one left when no
     affordance reports what was asked. A device's make and model are stated on
-    the Thing, so this reaches them where the affordance query cannot.
+    the Thing, so this reaches them where the affordance query cannot. The
+    place is a room class or a device group's name (`scope_lines`).
     """
-    lines = scope_lines(location_class, device_class)
+    # 1. The scope, the device's title and the facts the Thing states.
+    lines = scope_lines(location_class, device_class, group)
     lines.append("  ?artifact td:title ?artTitle .")
     lines.extend(METADATA_LINES)
     lines.append("  FILTER EXISTS { ?artifact a/rdfs:subClassOf* saref:Device }")
     body = "\n".join(lines)
+    # 2. The place's name, projected whenever a place was asked for.
     projection = "?artifact ?artTitle ?manufacturer ?model"
-    if location_class:
-        projection += " ?spaceLabel"
+    if location_class or group:
+        projection += " ?placeLabel"
     return (
         f"{SPARQL_PREFIXES}\n"
         f"SELECT DISTINCT {projection} WHERE {{\n{body}\n}}"
@@ -321,8 +336,8 @@ def _artifacts(graph: Graph, location_class: Optional[str],
             artifact=str(row.artifact),
             artifact_name=str(row.artTitle),
             artifact_type=device_class_of(graph, row.artifact),
-            workspace_name=(str(row.spaceLabel)
-                            if getattr(row, "spaceLabel", None) else None),
+            workspace_name=(str(row.placeLabel)
+                            if getattr(row, "placeLabel", None) else None),
             manufacturer=(str(row.manufacturer)
                           if getattr(row, "manufacturer", None) else None),
             model=str(row.model) if getattr(row, "model", None) else None,
@@ -415,8 +430,8 @@ def _resolve_state(
                 artifact=str(row.artifact),
                 artifact_name=str(row.artTitle),
                 artifact_type=device_class_of(graph, row.artifact),
-                workspace_name=(str(row.spaceLabel)
-                                if getattr(row, "spaceLabel", None) else None),
+                workspace_name=(str(row.placeLabel)
+                                if getattr(row, "placeLabel", None) else None),
                 manufacturer=(str(row.manufacturer)
                               if getattr(row, "manufacturer", None) else None),
                 model=str(row.model) if getattr(row, "model", None) else None,

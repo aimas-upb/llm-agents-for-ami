@@ -1,0 +1,98 @@
+{
+  "signifier_id": "sig-1e0165efc3c8",
+  "kind": "ambiguous",
+  "key": {
+    "variables": [
+      {
+        "property_name": "carbon_dioxide_concentration",
+        "property_class": "homeont:CarbonDioxideConcentration",
+        "property_quantity": "quantitykind:MoleFraction",
+        "property_measurement_unit": "unit:PPM",
+        "space_class": "homeont:Garage",
+        "space_name": "Garaj",
+        "property_change_direction": "decrease"
+      }
+    ]
+  },
+  "key_digest": "81ef3f1159b2a2fde55e4c0ccd11b1cc9e3a28ad6e264f34c7330c793a257414",
+  "created_at": "2026-12-11T15:04:16.900471Z",
+  "workspace_id": null,
+  "intent_text": "It's too stuffy in here.",
+  "goal": {
+    "goal_specificity": "ambiguous",
+    "goal_kind": "achievement",
+    "intent_text": "It's too stuffy in here.",
+    "implied_environment_vars": [
+      {
+        "property_name": "carbon_dioxide_concentration",
+        "property_class": "homeont:CarbonDioxideConcentration",
+        "property_quantity": "quantitykind:MoleFraction",
+        "property_measurement_unit": "unit:PPM",
+        "property_sensed_space": {
+          "space_class": "homeont:Garage",
+          "space_name": "Garaj"
+        },
+        "property_change_direction": "decrease"
+      }
+    ]
+  },
+  "tree": null,
+  "context": {
+    "variables": [
+      {
+        "variable": "carbon_dioxide_concentration",
+        "property_class": "homeont:CarbonDioxideConcentration",
+        "room": "Garaj",
+        "actions": [
+          {
+            "artifact": "actuator_geam_2",
+            "action": "cover_close_cover",
+            "url": "http://localhost:8080/workspaces/garaj/artifacts/actuator_geam_2/actions/cover_close_cover",
+            "direction": "increase"
+          },
+          {
+            "artifact": "actuator_geam_2",
+            "action": "cover_open_cover",
+            "url": "http://localhost:8080/workspaces/garaj/artifacts/actuator_geam_2/actions/cover_open_cover",
+            "direction": "decrease"
+          }
+        ],
+        "properties": [
+          {
+            "artifact": "actuator_geam_2",
+            "property": "cover",
+            "url": "http://localhost:8080/workspaces/garaj/artifacts/actuator_geam_2/properties/cover",
+            "role": "acted_upon",
+            "value": "open"
+          },
+          {
+            "artifact": "actuator_geam_2",
+            "property": "cover",
+            "url": "http://localhost:8080/workspaces/garaj/artifacts/actuator_geam_2/properties/cover",
+            "role": "acted_upon",
+            "value": "open"
+          },
+          {
+            "artifact": "weather_station_70_ee_50_2e_da_88",
+            "property": "co2",
+            "url": "http://localhost:8080/workspaces/garaj/artifacts/weather_station_70_ee_50_2e_da_88/properties/co2",
+            "role": "reading",
+            "value": 420
+          }
+        ]
+      }
+    ]
+  },
+  "used": {
+    "actions": [
+      {
+        "url": "http://localhost:8080/workspaces/garaj/artifacts/actuator_geam_2/actions/cover_open_cover",
+        "parameters": {},
+        "artifact": "actuator_geam_2",
+        "action": "cover_open_cover"
+      }
+    ],
+    "properties": []
+  },
+  "shacl_shapes": null
+}

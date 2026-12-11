@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import argparse
 import os
 import json
 import asyncio
@@ -11,6 +12,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
+import uvicorn
 import websockets
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response, JSONResponse, PlainTextResponse
@@ -21,11 +23,13 @@ from rdflib.namespace import XSD
 
 from http import HTTPStatus
 from hasp_utils import (Affordance, HomeAssistantWS, HomeAssistantRDF, HomeAssistantREST,
-                        affordance_keys, get_supported_service_fields,
+                        affordance_keys, get_metadata_attributes,
+                        get_operational_attributes, get_supported_service_fields,
                         is_service_supported_for_entity, slugify,
                         validate_service_payload_for_entity)
 from hasp_cache import HASPGraphCache, UnknownAffordance
 import hasp_semantics
+import hasp_settings
 from hasp_utils import entity_field_options
 from hasp_namespaces import (HCTL, HMAS, HTV, JACAMO, JS, QUDT, SCHEMA, SOSA, SSN, TD,
                              TDSOSA, UNIT, WEBSUB, WOTSEC)
@@ -43,19 +47,58 @@ XSD_DOUBLE = str(XSD.double)
 XSD_STRING = str(XSD.string)
 
 # ---------------- Config & App -----------------
-HA_URL = os.getenv("HA_URL", "ws://localhost:8123/api/websocket")
-HA_TOKEN = os.getenv("HA_TOKEN", "").strip()
-if not HA_TOKEN:
-    raise RuntimeError("HA_TOKEN env var required")
-HA_BASE_URL = os.getenv("HA_BASE_URL")
-if not HA_BASE_URL:
-    HA_BASE_URL = HA_URL.replace("ws://", "http://").replace("wss://", "https://").split("/api/websocket")[0]
-
-AREAS = {a.strip() for a in os.getenv("AREAS", "").split(",") if a.strip()}  # allowed area_ids
-BASE_WS_URI = os.getenv("BASE_WS_URI", BASE_FALLBACK)  # e.g., https://example.org/ws/lab
+# Which home HASP maps (HA address and token, areas, IRI base, clock, semantic
+# config) is set by configure(), not when this file is imported. Until then the
+# values below are empty; `python hasp.py --profile <name>` configures before
+# serving (see main), and `uvicorn hasp:app` on startup, from the profile
+# HASP_PROFILE names (see _startup_cache).
+SETTINGS: Optional[hasp_settings.HaspSettings] = None
+HA_URL = ""
+HA_TOKEN = ""
+HA_BASE_URL = ""
+AREAS: set = set()  # allowed area_ids; empty: all
+BASE_WS_URI = ""  # e.g., https://example.org/ws/lab
 # The HA entity whose state is the home's clock (an ISO timestamp), served at
-# GET /_clock -- e.g. a simulator's sensor.sim_time. Unset: no clock is served.
-CLOCK_ENTITY = os.getenv("CLOCK_ENTITY", "").strip()
+# GET /_clock -- e.g. a simulator's sensor.sim_time. Empty: no clock is served.
+CLOCK_ENTITY = ""
+ha_client: Optional[HomeAssistantWS] = None
+ha_rest: Optional[HomeAssistantREST] = None
+
+
+def configure(settings: hasp_settings.HaspSettings) -> None:
+    """Point HASP at one home: store `settings` in the module values the
+    routes read, and build the Home Assistant clients from them.
+
+    Raises RuntimeError when the settings carry no Home Assistant token, since
+    HASP can map nothing without one. Called by main() with the --profile
+    settings, or on startup with those of HASP_PROFILE; tests call it with
+    their own.
+    """
+    global SETTINGS, HA_URL, HA_TOKEN, HA_BASE_URL, AREAS, BASE_WS_URI
+    global CLOCK_ENTITY, ha_client, ha_rest
+
+    # 1. Refuse a home HASP cannot reach.
+    if not settings.ha_token:
+        raise RuntimeError("HA_TOKEN env var required (set it in .env, or in the profile's hasp: block)")
+
+    # 2. The values the routes and the mapping read.
+    SETTINGS = settings
+    HA_URL = settings.ha_url
+    HA_TOKEN = settings.ha_token
+    HA_BASE_URL = settings.ha_base_url
+    AREAS = settings.areas
+    BASE_WS_URI = settings.base_ws_uri
+    CLOCK_ENTITY = settings.clock_entity
+
+    # 3. A profile is also the home's semantic config: type the TDs with it.
+    if settings.profile_path is not None:
+        hasp_semantics.configure(settings.semantic_config)
+
+    # 4. The Home Assistant clients for this home.
+    ha_client = HomeAssistantWS(HA_URL, HA_TOKEN)
+    ha_rest = HomeAssistantREST(HA_BASE_URL, HA_TOKEN)
+
+
 GRAPH_SNAPSHOT_DIR = os.path.join(os.path.dirname(__file__), "graph_snapshots")
 subscriptions: Dict[str, Dict[str, Any]] = {}
 
@@ -67,10 +110,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-ha_client = HomeAssistantWS(HA_URL, HA_TOKEN)
-ha_rest = HomeAssistantREST(HA_BASE_URL, HA_TOKEN)
-
 
 def _get_graph_cache() -> HASPGraphCache:
     cache = getattr(app.state, "graph_cache", None)
@@ -134,23 +173,20 @@ def _sanitize_service_payload(
 
 @app.on_event("shutdown")
 async def _shutdown():
+    """Stop the HA sync task and close the HA clients (none if HASP was
+    never configured)."""
+    # 1. The state sync task, if it was started.
     task = getattr(app.state, "sync_task", None)
     if task:
         print("Shutting down HA state sync task...")
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await task
-    await ha_client.close()
-    await ha_rest.close()
-
-# Optional: allow running directly and gracefully handling Ctrl+C
-if __name__ == "__main__":
-    try:
-        import uvicorn
-        uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")), log_level="info")
-    except KeyboardInterrupt:
-        # Uvicorn triggers FastAPI shutdown; this is a friendly log
-        print("\nReceived Ctrl+C, shutting down...")
+    # 2. The clients, if configure() built them.
+    if ha_client is not None:
+        await ha_client.close()
+    if ha_rest is not None:
+        await ha_rest.close()
 
 # ---------------- Helpers -----------------
 def _sanitize_unit(unit: Optional[str]) -> Optional[str]:
@@ -917,7 +953,6 @@ def _build_cached_artifact_ttl(
         """The form target of a property affordance: HASP's property route."""
         return URIRef(f"{artifact_path}/properties/{urllib.parse.quote(name, safe='')}")
 
-    from hasp_utils import get_operational_attributes, get_metadata_attributes
     for entity_id in entity_ids:
         entity_state = state_map.get(entity_id, {})
         if not entity_state:
@@ -942,12 +977,28 @@ def _build_cached_artifact_ttl(
                 art, state_name, property_form(state_name), output_schema=schema,
                 description=f"Current state of {friendly(entity_id)}", observable=True
             )
-            state_class = semantics.property_class(
+            state_rule = semantics.property_rule(
                 device_name, device_classes,
-                hasp_semantics.Entity(domain, entity_attrs), "state", name=state_name)
+                hasp_semantics.Entity(domain, entity_attrs), "state", name=state_name) or {}
+            state_class = str(state_rule["class"]) if state_rule.get("class") else None
             hasp_semantics.add_type(rdf.g, state_prop, state_class)
             property_nodes[(entity_id, "state")] = state_prop
             observe(state_prop, state_class, domain)
+            # The unit the reading is in, as QUDT, on the affordance and its
+            # schema: a value given in another unit ("2 kW") is converted to
+            # it. It replaces the variable's unit `observe` put there, since
+            # this is what the device actually reports.
+            qudt_unit = semantics.qudt_unit(unit)
+            if qudt_unit is not None:
+                rdf.g.set((state_prop, QUDT.unit, qudt_unit))
+                rdf.g.set((schema, QUDT.unit, qudt_unit))
+            # What the value means beyond its unit (a sign convention), from
+            # the profile, after the unit in the schema's description.
+            if state_rule.get("description"):
+                said = rdf.g.value(schema, JS.description)
+                rdf.g.set((schema, JS.description, Literal(
+                    f"{said}; {state_rule['description']}" if said
+                    else str(state_rule["description"]))))
 
         if not entity_attrs:
             continue
@@ -1039,10 +1090,14 @@ def _build_cached_artifact_ttl(
 
 @app.on_event("startup")
 async def _startup_cache():
-    print(
-        f"AREAS={sorted(AREAS) if AREAS else 'ALL'}, BASE_WS_URI={BASE_WS_URI}, "
-        f"SEMANTIC_CONFIG={os.getenv('SEMANTIC_CONFIG') or '(none: defaults only)'}"
-    )
+    """Build the graph cache for the configured home and start the HA state
+    sync. Unless already configured (by `python hasp.py`, or a test), HASP
+    configures itself here from HASP_PROFILE and the environment."""
+    # 1. The home: as configured, else from HASP_PROFILE / the environment.
+    if SETTINGS is None:
+        configure(hasp_settings.load())
+    print(f"HASP settings: {SETTINGS.describe()}")
+    # 2. The graph cache and the sync task.
     app.state.graph_cache = HASPGraphCache(
         ws_client=ha_client,
         rest_client=ha_rest,
@@ -1474,3 +1529,41 @@ async def update_artifact_representation(workspace_id: str, artifact_name: str, 
 @app.delete("/workspaces/{workspace_id}/artifacts/{artifact_name}")
 async def delete_artifact_representation(workspace_id: str, artifact_name: str):
     return Response(content="Action succeeded:")
+
+
+# ---------------- Script entry -----------------
+# Started as a script: `python hasp.py --profile beia`. Last in the file, so
+# every route above is registered before the server starts.
+
+LOG_LEVELS = ["critical", "error", "warning", "info", "debug", "trace"]
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    """Serve HASP for the home named by --profile (a config file beside
+    hasp.py, without `.yaml`), on the profile's host and port, at uvicorn's
+    --log-level. Without --profile, HASP_PROFILE names it; with neither, the
+    environment and .env alone configure HASP."""
+    # 1. Arguments.
+    parser = argparse.ArgumentParser(
+        description="Serve HASP for one home, named by its profile.")
+    parser.add_argument("--profile",
+                        help="profile name beside hasp.py (for example beia, lab308e) "
+                             "or a path; default $HASP_PROFILE")
+    parser.add_argument("--log-level", default="info", choices=LOG_LEVELS,
+                        help="uvicorn's log level (default info)")
+    args = parser.parse_args(argv)
+
+    # 2. The profile's settings; a wrong profile name is a usage error that
+    #    lists the known ones.
+    try:
+        settings = hasp_settings.load(profile=args.profile)
+    except hasp_settings.ProfileError as exc:
+        parser.error(str(exc))
+
+    # 3. Point HASP at the home and serve it.
+    configure(settings)
+    uvicorn.run(app, host=settings.host, port=settings.port, log_level=args.log_level)
+
+
+if __name__ == "__main__":
+    main()

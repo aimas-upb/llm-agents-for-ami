@@ -6,7 +6,9 @@ started.
 """
 
 import asyncio
+from datetime import datetime
 import json
+import os
 
 import pytest
 from unittest.mock import AsyncMock
@@ -14,16 +16,20 @@ from unittest.mock import AsyncMock
 from demo_viewer.conversation import ANSWER_CLARIFICATION, ANSWER_PLAN, SAY, Conversation
 from demo_viewer.kg import KGError, fetch_resource, layout, parse_graph
 from demo_viewer.panel_log import PanelLog, roman
+from demo_viewer.plans import PlanBook, plans_view
 from demo_viewer.profiles import (
     apply_env,
     list_profiles,
     load_profile,
     restore_env,
     same_origin,
-    substitute_env,
 )
 from demo_viewer.sequence import SequenceRunner
+from demo_viewer.agent_stack import AgentStack
+from demo_viewer.session import ViewerSession
 from demo_viewer.web_user_agent import UAReply
+from ami_agents.agents.user_assistant.registry import PlanRegistry
+from ami_agents.shared.models.plan import BehaviorTreePlan, Plan, PlanStatus, PlanType
 
 
 # -- profiles ----------------------------------------------------------------------------
@@ -33,20 +39,30 @@ class TestProfiles:
     def test_shipped_profiles_load(self):
         assert {"beia", "lab308e"} <= set(list_profiles())
         for profile_id in ("beia", "lab308e"):
-            profile = load_profile(profile_id, env={})
+            profile = load_profile(profile_id)
             assert profile.platform_root.startswith("http")
             assert profile.sequence.requests, profile_id
 
     def test_beia_sequence_is_the_six_case_queries(self):
-        profile = load_profile("beia", env={})
+        profile = load_profile("beia")
         assert len(profile.sequence.requests) == 6
         assert profile.sequence.requests[0].startswith("Whenever PM2.5")
         assert profile.env_vars["CLOCK_SOURCE"] == "http"
 
-    def test_substitution_uses_the_given_environment(self):
-        assert substitute_env("${X:-a}/b", {"X": "z"}) == "z/b"
-        assert substitute_env("${X:-a}/b", {}) == "a/b"
-        assert substitute_env(["${Y}"], {}) == ["${Y}"]
+    def test_values_are_taken_as_written(self, tmp_path, monkeypatch):
+        """A profile is the whole configuration: a value is never replaced
+        from the environment, and the viewer's account is the profile's."""
+        # 1. A ${...} in a profile stays as it is, whatever the environment holds.
+        monkeypatch.setenv("X", "z")
+        (tmp_path / "p.yaml").write_text(
+            "name: P\nenvironment: lab308\nplatform_root: 'http://${X:-h}:1/'\n"
+            "user_jid: viewer@localhost\n")
+        profile = load_profile("p", profiles_dir=tmp_path, root=tmp_path)
+        assert profile.platform_root == "http://${X:-h}:1/"
+        # 2. The account named in the profile.
+        assert profile.user_jid == "viewer@localhost"
+        # 3. The shipped profiles name the benchmark's account.
+        assert load_profile("beia").user_jid == "orchestrator@localhost"
 
     def test_unknown_and_incomplete_profiles_fail_at_load(self, tmp_path):
         with pytest.raises(FileNotFoundError):
@@ -62,15 +78,14 @@ class TestProfiles:
         (tmp_path / "p.yaml").write_text(
             "name: P\nenvironment: lab308\nplatform_root: http://h:1/\n"
             "sequence:\n  requests: ['inline']\n  requests_from_cases: 'cases/*.json'\n")
-        profile = load_profile("p", profiles_dir=tmp_path, root=tmp_path, env={})
+        profile = load_profile("p", profiles_dir=tmp_path, root=tmp_path)
         assert profile.sequence.requests == ["inline", "from a case"]
 
     def test_env_is_applied_and_restored(self, monkeypatch):
         monkeypatch.setenv("CLOCK_SOURCE", "system")
         monkeypatch.delenv("CLOCK_URL", raising=False)
-        profile = load_profile("beia", env={})
+        profile = load_profile("beia")
         previous = apply_env(profile)
-        import os
         assert os.environ["CLOCK_SOURCE"] == "http"
         restore_env(previous)
         assert os.environ["CLOCK_SOURCE"] == "system"
@@ -263,3 +278,124 @@ class TestKG:
     async def test_other_hosts_are_refused_before_any_fetch(self):
         with pytest.raises(KGError, match="origin"):
             await fetch_resource("http://elsewhere.org/", "http://h:8080/")
+
+
+# -- alerts -------------------------------------------------------------------------------------
+
+class TestAlerts:
+    def test_an_alert_reaches_the_chat_the_web_log_and_the_debug_log(self, caplog):
+        """A plan's alert, handed over by the UA's alert handler, becomes a
+        chat line on the plan's conversation, a web-log entry and a debug-log
+        line -- not only the agents' stderr line."""
+        # 1. A session with one browser watching.
+        session = ViewerSession("beia")
+        queue = session.subscribe()
+
+        # 2. The stack's handler, called as the UA's AlertBehaviour calls it.
+        class Behaviour:
+            plan_id, conversation_id = "plan-1", "live-abc"
+
+        class Alert:
+            text = "Grid import above 3 kW"
+
+        stack = AgentStack(session.profile, on_reply=AsyncMock(),
+                           on_request_event=lambda *a: None, progress=AsyncMock(),
+                           on_alert=session.on_alert)
+        with caplog.at_level("INFO", logger="demo_viewer"):
+            stack._deliver_alert(Behaviour(), Alert())
+
+        # 3. What the browser received, and what the debug log was given.
+        sent = []
+        while not queue.empty():
+            sent.append(queue.get_nowait())
+        panel = [m["entry"] for m in sent if m["type"] == "panel"]
+        chat = [m for m in sent if m["type"] == "chat"]
+        assert panel[-1]["kind"] == "alert" and "Grid import above 3 kW" in panel[-1]["title"]
+        assert chat[-1]["ua_event"] == "alert" and chat[-1]["thread"] == "live-abc"
+        assert "ALERT plan=plan-1 Grid import above 3 kW" in caplog.text
+
+
+# -- the Plans view -----------------------------------------------------------------------------
+
+VIEW_TREE = {"type": "action", "name": "Act", "action_url": "http://localhost/a"}
+
+
+def registered(registry, plan_id, request_id, plan_type=PlanType.IMMEDIATE,
+               status=PlanStatus.RUNNING, long_running=False, minute=0):
+    """Register one plan with the given lifecycle and status; returns its record.
+
+    `minute` sets its registration time, so tests can check the order.
+    """
+    plan = Plan(
+        plan_id=plan_id, plan_type=plan_type, status=status,
+        goal_description=f"user words {plan_id}", goal_intent=f"goal {plan_id}",
+        conversation_id="live-abc",
+        behavior_tree=BehaviorTreePlan.from_json_ir(plan_id, {"tree": VIEW_TREE}),
+        request_id=request_id, metadata={"long_running": long_running},
+        timestamp_created=datetime(2026, 12, 11, 10, minute))
+    return registry.register(plan)
+
+
+class TestPlansView:
+    def test_plans_are_grouped_by_kind_and_status(self):
+        """Running, finalized and rejected achievement plans, and the plans
+        that keep watching (a long-running dependency) under maintenance."""
+        # 1. The UA's registry: one plan per group, plus a cancelled one.
+        registry = PlanRegistry()
+        registered(registry, "p-run", "r1", minute=1)
+        registered(registry, "p-done", "r2", status=PlanStatus.COMPLETED, minute=2)
+        registered(registry, "p-cancel", "r3", status=PlanStatus.CANCELLED, minute=3)
+        watcher = registered(registry, "p-watch", "r4", plan_type=PlanType.DEPENDENCY,
+                             long_running=True, minute=4)
+        registry.note_acted("p-watch")
+
+        # 2. The book: r1's proposal (its summary) and a rejected request r5.
+        book = PlanBook()
+        book.on_request_event("r1", "plan_proposed",
+                              {"plan": {"tree": VIEW_TREE}, "summary": "turns it on"})
+        book.on_request_event("r5", "request_opened", {"user_text": "open the blinds"})
+        book.on_request_event("r5", "plan_proposed", {"plan": {"plans": [
+            {"tree": VIEW_TREE, "intent": {"text_intent": "open the blinds"}}]},
+            "summary": "opens them"})
+        book.on_request_event("r5", "request_closed", {"outcome": "rejected"})
+
+        # 3. The groups.
+        view = plans_view(book, list(registry))
+        ach = view["achievement"]
+        assert [i["plan_id"] for i in ach["running"]] == ["p-run"]
+        assert ach["running"][0]["summary"] == "turns it on"
+        assert [i["plan_id"] for i in ach["finalized"]] == ["p-cancel", "p-done"]
+        assert [i["goal"] for i in ach["rejected"]] == ["open the blinds"]
+        assert ach["rejected"][0]["status"] == "rejected"
+        assert ach["rejected"][0]["tree"] == VIEW_TREE
+        assert [i["plan_id"] for i in view["maintenance"]] == ["p-watch"]
+        assert view["maintenance"][0]["last_triggered"] == \
+            watcher.last_acted_at.isoformat(timespec="seconds")
+
+    def test_a_dependency_plan_that_ends_is_an_achievement(self):
+        # Without long_running a dependency plan concludes: achievement.
+        registry = PlanRegistry()
+        registered(registry, "p-dep", "r1", plan_type=PlanType.DEPENDENCY)
+        view = plans_view(PlanBook(), list(registry))
+        assert [i["plan_id"] for i in view["achievement"]["running"]] == ["p-dep"]
+        assert view["maintenance"] == []
+
+    def test_a_rejected_long_running_proposal_is_listed_under_maintenance(self):
+        book = PlanBook()
+        book.on_request_event("r1", "plan_proposed", {"plan": {"plans": [
+            {"tree": VIEW_TREE, "long_running": True,
+             "intent": {"text_intent": "whenever it is hot"}}]}, "summary": ""})
+        book.on_request_event("r1", "request_closed", {"outcome": "rejected"})
+        view = plans_view(book, [])
+        assert [i["status"] for i in view["maintenance"]] == ["rejected"]
+        assert view["achievement"]["rejected"] == []
+
+    def test_a_new_run_starts_an_empty_view(self):
+        # The session forgets the last run's proposals and registry on Start.
+        session = ViewerSession("beia")
+        session.plan_book.on_request_event("r1", "plan_proposed",
+                                           {"plan": {"tree": VIEW_TREE}, "summary": ""})
+        session.plan_book.on_request_event("r1", "request_closed", {"outcome": "rejected"})
+        assert session.plans()["achievement"]["rejected"]
+        session.plan_book.clear()
+        assert session.plans()["achievement"]["rejected"] == []

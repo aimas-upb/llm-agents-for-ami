@@ -15,12 +15,19 @@ Example: GET /api/kg/resource?url=http://localhost:8080/
                 "label": "garaj#workspace", "navigable": true}]}, ...]},
           ...]}
 
+A property's form target (for example .../properties/fan_percentage) answers
+with the reading itself as plain JSON, not RDF. It is returned as a value:
+
+    GET /api/kg/resource?url=http://localhost:8080/workspaces/garaj/artifacts/blue_air_garage/properties/fan_percentage
+    -> {"url": ..., "value": 0, "content_type": "application/json"}
+
 Only URLs on the platform root's own origin are fetched (`profiles.same_origin`),
 so the endpoint cannot be used to read other hosts.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, List
 from urllib.parse import urldefrag
 
@@ -62,10 +69,30 @@ async def fetch_resource(url: str, platform_root: str) -> Dict[str, Any]:
     if resp.status_code >= 400:
         raise KGError(f"{document} answered HTTP {resp.status_code}")
     content_type = resp.headers.get("content-type", "text/turtle").split(";")[0].strip()
-    graph = parse_graph(resp.text, document, content_type)
 
-    # 3. Lay it out, the requested node first.
+    # 3. A property's reading: plain JSON, shown as the value it is.
+    value = reading(resp.text, content_type)
+    if value is not None:
+        return {"url": url, "value": value[0], "content_type": content_type}
+
+    # 4. RDF: parsed and laid out, the requested node first.
+    graph = parse_graph(resp.text, document, content_type)
     return layout(graph, url, platform_root)
+
+
+def reading(text: str, content_type: str):
+    """(value,) when the body is plain JSON -- a property's reading -- and
+    None when it is RDF (Turtle, or JSON-LD, which carries an @context).
+    The value is wrapped so that a reading of null is still a reading."""
+    if "json" not in content_type or "ld+json" in content_type:
+        return None
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None
+    if isinstance(value, dict) and "@context" in value:
+        return None
+    return (value,)
 
 
 def parse_graph(text: str, base: str, content_type: str = "text/turtle") -> Graph:

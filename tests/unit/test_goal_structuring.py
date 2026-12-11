@@ -10,6 +10,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from ami_agents.agents.user_assistant.behaviours.env_state_structuring import (
+    EnvStateStructuringBehaviour,
+)
 from ami_agents.agents.user_assistant.behaviours.goal_structuring import (
     GoalStructuringBehaviour,
 )
@@ -129,3 +132,30 @@ class TestStructuring:
         b = _behaviour("turn on the light", ["incomplete", "achievement"])
         await _run(b, ["not", "an", "object"])
         assert b.result is None and b.error and not b.context_unavailable
+
+
+class TestStateStructuring:
+    @pytest.mark.asyncio
+    async def test_a_state_question_gets_what_devices_report_and_no_actions(self):
+        """A state question reads: its device list must hold the sensors,
+        which have no actions, so it asks for properties and leaves actions out;
+        and the rooms' environments, which say what those sensors observe."""
+        # 1. The behaviour, with the context fetch and the LLM call patched.
+        state = "ami_agents.agents.user_assistant.behaviours.env_state_structuring"
+        b = EnvStateStructuringBehaviour("what is the temperature of flood_sensor_1?")
+        b.agent = MagicMock()
+        b.agent.config = {}
+        reply = SimpleNamespace(content=json.dumps({"device_reference": "name",
+                                                    "artifact_name": "flood_sensor_1"}))
+        with patch(f"{state}.pipeline") as pl, \
+             patch(f"{state}.build_behaviour_llm_client"), \
+             patch(f"{state}.build_llm_call_kwargs", return_value={}), \
+             patch(f"{state}.complete", AsyncMock(return_value=reply)):
+            pl.fetch_goal_context = AsyncMock(return_value="CTX")
+            await b.run()
+
+        # 2. What was asked for, and the name found in it.
+        kwargs = pl.fetch_goal_context.await_args.kwargs
+        assert (kwargs["with_properties"], kwargs["with_environment"],
+                kwargs["with_actions"]) == (True, True, False)
+        assert b.result["artifact_name"] == "flood_sensor_1"

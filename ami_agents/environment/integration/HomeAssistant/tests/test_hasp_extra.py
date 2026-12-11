@@ -398,6 +398,8 @@ def test_import_requires_token(monkeypatch):
     # Import the module via run_path with HA_TOKEN unset should raise
     monkeypatch.delenv("HA_TOKEN", raising=False)
     with pytest.raises(RuntimeError, match="HA_TOKEN env var required"):
+        # No arguments: argparse must not read pytest's own command line.
+        monkeypatch.setattr("sys.argv", ["hasp.py"])
         runpy.run_path(os.path.join(os.path.dirname(__file__), "..", "hasp.py"), run_name="__main__")
 
 
@@ -450,4 +452,6 @@ def test_main_block(monkeypatch):
     sys.modules['uvicorn'] = dummy_uvicorn
     monkeypatch.setenv("HA_TOKEN", "x")
     monkeypatch.setenv("HA_URL", "ws://localhost:8123/api/websocket")
+    # No arguments: argparse must not read pytest's own command line.
+    monkeypatch.setattr(sys, "argv", ["hasp.py"])
     runpy.run_module("hasp", run_name="__main__")

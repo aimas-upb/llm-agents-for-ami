@@ -46,7 +46,7 @@ Follow [docs/installation.md](../../docs/installation.md):
 - [Step 3a](../../docs/installation.md#3a-run-home-assistant-docker): Home Assistant in Docker;
 - [Step 3d](../../docs/installation.md#3d-configure-and-start-hasp): HASP's requirements, its settings and how to start it.
 
-The [HASP README](../../ami_agents/environment/integration/HomeAssistant/README.md) has the details, including [semantic typing](../../ami_agents/environment/integration/HomeAssistant/README.md#semantic-typing-homeont--saref) (what a home file like `homelab.yaml` adds) and [the home's clock](../../ami_agents/environment/integration/HomeAssistant/README.md#the-homes-clock-get-_clock) (`GET /_clock`).
+The [HASP README](../../ami_agents/environment/integration/HomeAssistant/README.md) has the details, including [semantic typing](../../ami_agents/environment/integration/HomeAssistant/README.md#semantic-typing-homeont--saref) (what a home file like `beia.yaml` adds) and [the home's clock](../../ami_agents/environment/integration/HomeAssistant/README.md#the-homes-clock-get-_clock) (`GET /_clock`).
 
 Leave out Step 3b–3c (the Virtual Components home): this benchmark uses the BEIA simulator instead.
 
@@ -66,14 +66,11 @@ Then check in Home Assistant that it provides what the benchmark needs:
   sudo prosodyctl register orchestrator localhost <SPADE_PASSWORD>
   ```
   To use another existing account, set `E2E_RUNNER_JID`.
-- **HASP settings for this home.** These are the benchmark's defaults; set them in the terminal that starts HASP, if you start it yourself:
-
-  | Variable | Value |
-  |---|---|
-  | `AREAS` | `peroni_22,garaj,telemetrie,invertoare,solaredge` |
-  | `SEMANTIC_CONFIG` | `ami_agents/environment/integration/HomeAssistant/homelab.yaml` (absolute path) |
-  | `CLOCK_ENTITY` | `sensor.sim_time` |
-
+- **HASP for this home.** Its settings are the `beia` profile (`beia.yaml` beside `hasp.py`). To start it yourself:
+  ```bash
+  cd ami_agents/environment/integration/HomeAssistant
+  python hasp.py --profile beia
+  ```
   With HASP running, `curl -s http://localhost:8080/_clock` must return `{"now": ...}`.
 - **Optional:** `UA_GOAL_REQUEST_TIMEOUT` in `.env` (seconds, default 60). It sets how long the assistant waits for a plan. Raise it, for example to 180, if a case times out while being planned.
 
@@ -115,20 +112,11 @@ Each of these must be up. Start them in this order:
 | MQTT broker | `ss -ltn \| grep :1883` |
 | Home Assistant | http://localhost:8123 opens |
 | The BEIA simulator | `sensor.sim_time` changes in Home Assistant |
-| **HASP, on port 8080** | either pass `--manage-hasp` (the runner starts HASP and stops it at the end), or start it yourself with the settings in [Setup §4](#4-specific-to-this-benchmark), then `curl -s http://localhost:8080/workspaces/garaj/artifacts` answers |
+| **HASP, on port 8080** | either pass `--manage-hasp` (the runner starts HASP and stops it at the end), or start it yourself as in [Setup §4](#4-specific-to-this-benchmark), then `curl -s http://localhost:8080/workspaces/garaj/artifacts` answers |
 
-### The terminal's settings
+### HASP's settings
 
-In the terminal that runs the tests, from the repository root:
-
-```bash
-cd ami_agents/environment/integration/HomeAssistant && source prepare-adapter-env.sh && cd -
-export AREAS="peroni_22,garaj,telemetrie,invertoare,solaredge"
-export SEMANTIC_CONFIG="$PWD/ami_agents/environment/integration/HomeAssistant/homelab.yaml"
-export CLOCK_ENTITY="sensor.sim_time"
-```
-
-`prepare-adapter-env.sh` holds the Home Assistant URL and token (see [installation Step 3d](../../docs/installation.md#3d-configure-and-start-hasp)). The three exports set this benchmark's home.
+HASP takes this home's settings (areas, clock, semantics, port) from its `beia` profile, `ami_agents/environment/integration/HomeAssistant/beia.yaml`, and the Home Assistant token from the repository's `.env`. Nothing needs exporting: a profile always overrides the terminal's environment.
 
 ### Commands
 

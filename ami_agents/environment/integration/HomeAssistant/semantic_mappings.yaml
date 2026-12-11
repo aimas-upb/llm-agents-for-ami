@@ -146,10 +146,12 @@ commands:
 # that variable -- named after the class (AirTemperature -> air_temperature),
 # as SimuHome names its room variables.
 
-# HA units -> QUDT units. A sensor HA gives no device_class is typed by its
-# unit when exactly one environment class in homeont has that QUDT unit
-# (lx -> unit:LUX -> homeont:Illuminance); "%" is relative humidity and glare
-# alike, so it types nothing on its own.
+# HA units -> QUDT units. Every reading in one of these units carries it as
+# qudt:unit, so a value stated in another unit ("2 kW") can be converted. A
+# sensor HA gives no device_class is also typed by its unit when exactly one
+# environment class in homeont has that QUDT unit (lx -> unit:LUX ->
+# homeont:Illuminance); "%" is relative humidity and glare alike, so it types
+# nothing on its own.
 units:
   lx: "unit:LUX"
   "°C": "unit:DEG_C"
@@ -160,6 +162,13 @@ units:
   hPa: "unit:HectoPA"
   dB: "unit:DeciB"
   persons: "unit:NUM"
+  W: "unit:W"
+  kW: "unit:KiloW"
+  Wh: "unit:W-HR"
+  kWh: "unit:KiloW-HR"
+  A: "unit:A"
+  V: "unit:V"
+  Hz: "unit:HZ"
 
 # What an action moves in the room, by default. A device's own `effects` (in
 # the home config) replace these. In a rule: `services` limits it to those

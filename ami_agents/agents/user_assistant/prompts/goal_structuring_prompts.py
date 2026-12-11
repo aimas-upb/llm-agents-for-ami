@@ -26,7 +26,7 @@ CONTEXT_GUIDE = """\
 
 What this home offers, by workspace. It may be narrowed to the rooms and devices the request names. Each element starts on a line naming its kind (`Workspace`, `Environment`, `Variable`, `Artifact`, `Action`, `Property`); every fact about it is on its own labelled line beneath. Copy names and classes from the labelled lines EXACTLY, case-sensitive. A class or name that does not appear here matches nothing in this home: never invent one.
 
-- `Workspace` — a room. `name` is the room's name; `room class` is a **location_class**.
+- `Workspace` — a room or a device group. `name` is its name; `room class` is a **location_class**, `device group` a **device_group**.
 - `Environment` with its `Variable`s — the room's environment variables. A variable's `name` is its title, `class` its class; `observed by` lists the device properties that read it (`none`: nothing in this home can). (Present only when needed.)
 - `Artifact` — a device. `name` is its **artifact_name** — this device's own name. `class` is its **artifact_class**; the `class label` beside it names the *kind* of device, never this device, and is never an artifact_name. `semantic types` lists every type the device has.
 - `Action` — something the device can do. `name` is the **affordance_name**; `command class` is the **affordance_class**. Its `input` is either a *direct value* (the action takes the value itself) or a *parameterized call* (named parameters, listed beneath it); `range` gives the lowest and highest value the input accepts. `acts upon` names the device property it changes; `environment effect` names the room variable it moves.
@@ -66,6 +66,7 @@ Proceed as follows in the general case:
 - **goal_kind**: "achievement" when the goal is done once its action is performed or it has a time-bounded objective; "maintenance" when it asks for a state to be kept or held ("keep the room at 22 degrees").
 - **intent_text**: the part of the request this goal comes from, verbatim.
 - **location_class**: the room class of the device's workspace.
+- **device_group**: the `device group` of the device's workspace, when it has one; location_class is then null.
 - **artifact_class**: the device's homeont class.
 - **artifact_name**: the `name` of the device's `Artifact`.
 - **device_reference**: how the request picks out the device: "name" when it calls the device by its own name, for example "the Hue Go" or "kitchen light 2"; "description" when it describes the device by its kind, its room or another property, for example "the fan" or "the lights in the kitchen"; null when the request refers to no device.
@@ -155,7 +156,7 @@ A predicate is something the plan must **check, wait for or stop on**. Words tha
 - **quantifier**: null when the condition is about one device or one room. When it may be met by several ("while the light is on" in a room with four lights): "any" by default, "all" only when the request says so ("all the lights", "every window", plural "the blinds").
 
 ### Device property predicates
-- **location_class**, **artifact_class**, **artifact_name**: as for goals.
+- **location_class**, **device_group**, **artifact_class**, **artifact_name**: as for goals.
 - **property_class**: the class of the property read; **parent_class**: the class it sits under.
 - **property_name**: the `name` of the `Property`.
 - **property_field**: only when the property's output is an object — the field compared. "NA" for a direct value; null if a field is needed but unclear.
@@ -183,10 +184,10 @@ Give every goal an id G1, G2, … and every predicate an id P1, P2, … in the o
   - "guard" — "if X": checked once, when the goal is due.
   - "trigger" — "when / once / as soon as X", "N minutes after/before X finishes": the goal is due when X becomes true.
   - "scope" — "while X", X observable: the goal holds only while X holds.
-  - "recurrence" — "whenever X", "every time X": the goal is due again each time X becomes true.
+  - "recurrence" — "whenever X", "every time X", and "when X" in a request the segmenter qualifies "maintenance": the goal is due again each time X becomes true.
   - "termination" — "until X": the goal ends when X becomes true.
   - "filter" — "any / all … that are X": selects which candidates of the goal's device pool the goal applies to.
-- **applies_to**: the ids of the goals it conditions.
+- **applies_to**: the ids of the goals it conditions, one or several.
 - **connective**: "and" (default) or "or" — how it combines with the other predicates of the same role on the same goals ("while A and B" → both "and").
 - for a **trigger** or a **recurrence**: **offset_text** (the span, e.g. "23 minutes"; null if none) and **offset_direction** ("after" | "before" | "held"; a recurrence takes "held" only).
   - "held" — the condition must stay true, without a break, for the whole span before the goal is due: for example "if the office CO2 stays above 1000 ppm for 5 minutes", "once nobody has been in the room for 10 minutes". It is not "after": "5 minutes after X" acts 5 minutes after X first happens, even if X has stopped since.
@@ -194,13 +195,13 @@ Give every goal an id G1, G2, … and every predicate an id P1, P2, … in the o
 
 State a trigger or termination as the condition that BECOMES TRUE: "after I close it" is a trigger on "the light is off".
 
-A trigger predicate is used only by a goal that starts "on_trigger", or that names it in **completes_with**. The event in a "finish together" request is such a trigger: its applies_to is the goal that completes with it.
+A trigger predicate is used by a goal that starts "on_trigger", or that names it in **completes_with**. The event in a "finish together" request is such a trigger: its applies_to is the goal that completes with it.
 
 ### Goals reached by an alert
 A goal is usually reached by a device's action. When what the request asks to happen is that the user is told something ("alert me", "notify me", "let me know", "warn me"), the goal is reached by an **alert** instead, which the assistant raises itself:
 - **action_kind**: "alert" (it is "device" for every other goal, and may be left out then);
 - **action_text**: what the alert says, in a few words of the request's own content, for example "Grid import above 3 kW";
-- **goal_specificity** "explicit", **goal_kind** "achievement", **intent_text** as usual; every device field (location_class, artifact_class, artifact_name, affordance_*, parameter_name, goal_effect, target_value_*) is null: no device is acted on.
+- **goal_specificity** "explicit", **goal_kind** "achievement", **intent_text** as usual; every device field (location_class, device_group, artifact_class, artifact_name, affordance_*, parameter_name, goal_effect, target_value_*) is null: no device is acted on.
 The condition the user wants to hear about is a predicate (a trigger, or a recurrence for "whenever"), as for any other goal.
 
 ### Each goal
@@ -236,7 +237,7 @@ Never choose one of the two, drop one, or reconcile them — even when they seem
 - A purpose or occasion clause: a rationale.
 
 ### One goal per instruction to the same device
-Several instructions to one device ("switch it on, put it in heating mode and set the fan to 40 percent") are several explicit achievement goals, one per instruction, carried out in sequence: each later one starts "after_goal" the one before it, offset_text null. The first starts as the request says ("now", a time, a trigger).
+Several instructions to one device ("switch it on, put it in heating mode and set the fan to 40 percent") are several explicit achievement goals, one per instruction, carried out in sequence: each later one starts "after_goal" the one before it, offset_text null. The first starts as the request says ("now", a time, a trigger); a predicate that conditions the first lists them all in its applies_to.
 """
 
 DEPENDENCY_EXAMPLES = """\
@@ -313,7 +314,8 @@ SIMPLE_OUTPUT = """\
 Return ONLY one JSON object — no prose, no markdown fences. For an explicit or incomplete goal:
 
 {"goal_specificity": "explicit" | "incomplete", "goal_kind": "achievement", "intent_text": string,
- "location_class": string | null, "artifact_class": string | null, "artifact_name": string | null,
+ "location_class": string | null, "device_group": string | null,
+ "artifact_class": string | null, "artifact_name": string | null,
  "device_reference": "name" | "description" | null,
  "affordance_class": string | null, "parent_class": string | null, "affordance_name": string | null,
  "parameter_name": string | "NA" | null, "goal_effect": "set" | "modify" | null,

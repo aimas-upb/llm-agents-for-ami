@@ -331,7 +331,9 @@ class Semantics:
     def property_rule(self, device_name: Optional[str], device_class: DeviceClasses,
                       entity: Entity, signal: str,
                       name: Optional[str] = None) -> Optional[Dict[str, Any]]:
-        """The rule typing one property, or None. An override is a bare class.
+        """The rule typing one property, or None. An override is a bare class,
+        or a dict with its `class` and a `description` of the value (what its
+        sign means, for example), which HASP adds to the reading's schema.
 
         Order: the home's override -- by the affordance `name` the TD shows
         (`max_temperature`), which types one entity of the device, then by
@@ -344,6 +346,8 @@ class Semantics:
         # 1. The home says what this property is: by its name, then its signal.
         overrides = self._device_override(device_name).get("properties") or {}
         override = (overrides.get(name) if name else None) or overrides.get(signal)
+        if isinstance(override, dict) and override.get("class"):
+            return {**override, "class": str(override["class"])}
         if override:
             return {"class": str(override)}
         # 2. The defaults, first match wins.
@@ -420,6 +424,14 @@ class Semantics:
         does not make it a property of a space's environment."""
         return self.environment_classes.get(curie or "")
 
+    def qudt_unit(self, unit: Optional[str]) -> Optional[URIRef]:
+        """The QUDT unit of an HA unit (`W` -> `unit:W`), from the `units`
+        table; None when the table does not have it. HASP puts it on a
+        reading, so a value in another unit ("2 kW") can be converted to the
+        one the device reports in."""
+        curie = (self.mappings.get("units") or {}).get(unit or "")
+        return URIRef(expand(curie)) if curie else None
+
     def environment_class_for_unit(self, unit: Optional[str]) -> Optional[EnvironmentClass]:
         """The one environment class whose homeont unit is this HA unit
         (`lx` -> `unit:LUX` -> homeont:Illuminance), via the `units` table.
@@ -428,7 +440,7 @@ class Semantics:
         humidity and glare, and guessing between them would be worse than
         leaving the reading untyped.
         """
-        qudt_unit = expand((self.mappings.get("units") or {}).get(unit or ""))
+        qudt_unit = self.qudt_unit(unit)
         if qudt_unit is None:
             return None
         matches = [c for c in self.environment_classes.values() if c.unit == qudt_unit]
@@ -608,20 +620,31 @@ def load_semantics(home_config: Optional[str] = None) -> Semantics:
 # -- the semantics in use --------------------------------------------------
 
 _current: Optional[Semantics] = None
+# The home config chosen by HASP's profile (hasp_settings); None: SEMANTIC_CONFIG.
+_configured: Optional[str] = None
+
+
+def configure(home_config: Optional[str]) -> None:
+    """Use `home_config` as the home's config from now on, whatever
+    SEMANTIC_CONFIG says: a HASP profile overrides the environment."""
+    global _configured, _current
+    _configured = home_config
+    _current = None
 
 
 def current() -> Semantics:
     """The semantics HASP types its TDs with, loaded on first use."""
     global _current
     if _current is None:
-        _current = load_semantics()
+        _current = load_semantics(_configured)
     return _current
 
 
 def reload(home_config: Optional[str] = None) -> Semantics:
-    """Re-read the mappings and the home config (after SEMANTIC_CONFIG changes)."""
+    """Re-read the mappings and the home config (after SEMANTIC_CONFIG
+    changes); `home_config`, else the configured one, else SEMANTIC_CONFIG."""
     global _current
-    _current = load_semantics(home_config)
+    _current = load_semantics(home_config if home_config is not None else _configured)
     return _current
 
 

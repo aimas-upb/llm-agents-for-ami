@@ -324,7 +324,7 @@ def recipe_from_answer(graph: Graph, goal: GoalSpec,
     the model."""
     # 1. The device the goal names.
     devices = find_artifacts(graph, goal.artifact_name, goal.artifact_class,
-                             goal.location_class)
+                             goal.location_class, goal.device_group)
     if len(devices) != 1:
         return f"no single device {goal.artifact_name!r}"
     (device,) = devices

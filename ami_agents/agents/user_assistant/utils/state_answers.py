@@ -96,7 +96,8 @@ def resolved_basic(response: Dict[str, Any]) -> str:
     where = affordances[0].get("workspace_name")
     place = f" in the {where}" if where else ""
 
-    parts = [f"the {_device(a)} reports {_render(a.get('value'))}"
+    # 1. Each reading, said of its device by the device's own name.
+    parts = [f"{_device(a)} reports {_render(a.get('value'))}"
              for a in affordances]
     listed = _join(parts)
     summary = _summarise([a.get("value") for a in affordances])
@@ -118,7 +119,7 @@ def fallback(response: Dict[str, Any]) -> str:
     if outcome == "mismatched_affordance":
         where = affordances[0].get("workspace_name")
         place = f" in the {where}" if where else ""
-        names = _join([f"the {_describe(a)}" for a in affordances])
+        names = _join([_describe(a) for a in affordances])
         return (f"Several devices{place} match that: {names}. "
                 "Which one did you mean?")
 
@@ -126,39 +127,66 @@ def fallback(response: Dict[str, Any]) -> str:
         # The device is there; what was asked about it is not. Report the
         # device itself, which is what the caller has to work with.
         asked = label_for((response.get("query") or {}).get("property_class"))
-        found = _join([f"the {_describe(a)}" for a in affordances])
+        found = _join([_describe(a) for a in affordances])
         where = affordances[0].get("workspace_name")
         place = f" in the {where}" if where else ""
         if asked:
             return f"I found {found}{place}, but nothing there reports {asked}."
         return f"I found {found}{place}."
 
-    # `.capitalize()` would lowercase the rest, turning "TV" into "Tv" and
-    # "BBC One" into "bbc one". Only the first character is ours to change.
-    parts = [f"the {_device(a)} reports {_render(a.get('value'))}"
+    parts = [f"{_device(a)} reports {_render(a.get('value'))}"
              for a in affordances]
-    sentence = _join(parts)
-    return f"{sentence[:1].upper()}{sentence[1:]}."
+    return f"{_sentence_start(_join(parts))}."
 
 
 # -- helpers ------------------------------------------------------------
 
 def _device(affordance: Dict[str, Any]) -> str:
-    """How to name one device: its kind, falling back to its instance name."""
-    return (label_for(affordance.get("artifact_type"))
-            or affordance.get("artifact_name") or "device")
+    """How to name one device: its title ("flood_sensor_1").
+
+    Returns the title as is, without an article: it is the device's own name,
+    the one the user sees in the home, and it tells apart devices of one kind
+    that the kind ("the Water Leak Sensor", five times over) does not. Only a
+    device without a title is named by its kind, "the Freezer".
+    """
+    # 1. The device's own name.
+    name = affordance.get("artifact_name")
+    if name:
+        return name
+    # 2. No name: its kind, as a description.
+    kind = label_for(affordance.get("artifact_type"))
+    return f"the {kind}" if kind else "a device"
 
 
 def _describe(affordance: Dict[str, Any]) -> str:
     """The device, with its make where the graph states one.
 
-    "LG Electronics Freezer" rather than "Freezer": when several devices are
-    being told apart, or when the question is about the device itself, the make
-    is often the distinguishing fact.
+    "kitchen_freezer_1 (LG Electronics)": when several devices are being told
+    apart, or when the question is about the device itself, the make is often
+    the distinguishing fact. A device without a title reads "the LG
+    Electronics Freezer".
     """
-    device = _device(affordance)
+    # 1. No make: the device's name alone.
     manufacturer = affordance.get("manufacturer")
-    return f"{manufacturer} {device}" if manufacturer else device
+    if not manufacturer:
+        return _device(affordance)
+    # 2. A make: after the title, or inside the kind's description.
+    name = affordance.get("artifact_name")
+    if name:
+        return f"{name} ({manufacturer})"
+    kind = label_for(affordance.get("artifact_type")) or "device"
+    return f"the {manufacturer} {kind}"
+
+
+def _sentence_start(text: str) -> str:
+    """`text` fit to open a sentence: a leading "the" capitalised.
+
+    Returns everything else unchanged: a device's title opens the sentence as
+    it is written ("flood_sensor_1 reports ..."), since changing its case
+    would change its name. `.capitalize()` would also lowercase the rest,
+    turning "TV" into "Tv".
+    """
+    return f"The {text[4:]}" if text.startswith("the ") else text
 
 
 def _one(affordance: Dict[str, Any]) -> str:
@@ -172,8 +200,8 @@ def _one(affordance: Dict[str, Any]) -> str:
     # device-specific power property repeats the device it belongs to. Whether
     # a thing is on is said of the thing, not of its property.
     if isinstance(value, bool):
-        return f"The {device}{place} is {_render(value)}."
-    return f"The {prop} of the {device}{place} is {_render(value)}."
+        return f"{_sentence_start(device)}{place} is {_render(value)}."
+    return f"The {prop} of {device}{place} is {_render(value)}."
 
 
 def _render(value: Any) -> str:

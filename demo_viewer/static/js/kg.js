@@ -8,7 +8,8 @@
  * the trail of visited nodes stays as breadcrumbs.
  *
  * Example walk: platform root -> hmas:hosts garaj#workspace
- *               -> hmas:contains blue_air_garage#artifact -> its TD.
+ *               -> hmas:contains blue_air_garage#artifact -> its TD
+ *               -> a property's form target -> its current value.
  *
  * Sections: elements, state, loading, rendering, controls, start.
  */
@@ -51,6 +52,12 @@ async function open(iri, { fromTrail = false } = {}) {
     el.error.textContent = data.error || `HTTP ${resp.status}`;
     return;
   }
+  // 3. A property's reading is a value, not a graph: one card with it.
+  if ('value' in data) {
+    el.info.textContent = `current value (${data.content_type})`;
+    el.nodes.appendChild(renderValue(data));
+    return;
+  }
   el.info.textContent = `${data.triples} triples, ${data.subjects.length} named node(s)`;
   data.subjects.forEach((node, i) => el.nodes.appendChild(renderNode(node, i === 0)));
 }
@@ -84,6 +91,20 @@ function renderNode(node, focus) {
   types.textContent = node.types.length ? `a ${node.types.join(', ')}` : '';
   card.appendChild(types);
   card.appendChild(renderProperties(node.properties));
+  return card;
+}
+
+/** A property's current reading: its URL and the value, as JSON. */
+function renderValue(data) {
+  const card = document.createElement('div');
+  card.className = 'card focus';
+  const h = document.createElement('h2');
+  h.textContent = data.url;
+  card.appendChild(h);
+  const pre = document.createElement('pre');
+  pre.className = 'lit';
+  pre.textContent = JSON.stringify(data.value, null, 2);
+  card.appendChild(pre);
   return card;
 }
 
@@ -128,8 +149,22 @@ function renderObject(obj) {
       div.appendChild(dt);
     }
   } else if (obj.node) {
+    // A nested node (for example a property affordance inside an artifact):
+    // its types as the first row of its own table ("a | homeont:…"). A line
+    // above the table read as the end of the previous node, under its
+    // td:title, since rows are sorted by predicate.
     div.className = 'bnode';
-    div.appendChild(renderProperties(obj.node.properties));
+    const table = renderProperties(obj.node.properties);
+    if (obj.node.types.length) {
+      const row = table.insertRow(0);
+      const pred = row.insertCell();
+      pred.className = 'pred';
+      pred.textContent = 'a';
+      const cell = row.insertCell();
+      cell.className = 'types';
+      cell.textContent = obj.node.types.join(', ');
+    }
+    div.appendChild(table);
   } else {
     div.textContent = '[ … ]';
   }

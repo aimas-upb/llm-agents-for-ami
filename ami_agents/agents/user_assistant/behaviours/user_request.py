@@ -49,6 +49,7 @@ import os
 from typing import Any, Dict, List, Optional
 
 from spade.behaviour import FSMBehaviour, State
+from spade.message import Message
 
 from ....shared.models.messages import (
     META_CLARIFIES,
@@ -495,8 +496,9 @@ class SummarizingState(_RequestState):
         request.agent.requests.note_plan_proposal(
             request.request_id, plan_obj, summary)
 
-        # A read-only plan runs without asking, so its summary is an answer,
-        # not a proposal the client should offer approve / reject for.
+        # A read-only plan (no device command, no alert) runs without asking,
+        # so its summary is an answer, not a proposal the client should offer
+        # approve / reject for.
         if request.auto_confirms(plan_obj):
             await self.reply(summary, UAEvent.ANSWER)
             self.logger.info(demo(
@@ -684,12 +686,15 @@ class UserRequestBehaviour(FSMBehaviour):
 
     @staticmethod
     def auto_confirms(plan_obj: Dict[str, Any]) -> bool:
-        """A plan that only reads needs no permission.
+        """True for a plan that only reads: it needs no permission.
 
-        Confirmation exists so nothing actuates the home unasked. A tree with
-        no action nodes changes nothing, so waiting on a yes just makes the
-        assistant feel slow.
+        Confirmation exists so the plan does nothing unasked. A device
+        command ("action") and a message sent to the user ("alert") are both
+        things the plan does, so either one needs a yes. A tree with neither
+        only reads, and waiting on a yes would just make the assistant feel
+        slow.
         """
+        # 1. Every tree of the plan: one per intent, or the single tree.
         trees = []
         plans = plan_obj.get("plans")
         if isinstance(plans, list):
@@ -697,10 +702,11 @@ class UserRequestBehaviour(FSMBehaviour):
         elif plan_obj.get("tree") is not None:
             trees = [plan_obj.get("tree")]
 
+        # 2. Anything in a tree that acts: a device command or an alert.
         def has_action(node: Any) -> bool:
             if not isinstance(node, dict):
                 return False
-            if node.get("type") == "action":
+            if node.get("type") in ("action", "alert"):
                 return True
             return any(has_action(c) for c in node.get("children") or [])
 
@@ -714,8 +720,6 @@ class UserRequestBehaviour(FSMBehaviour):
         Deliberately a message and not a call: this FSM is about to end, and
         the plan must outlive it.
         """
-        from spade.message import Message
-
         msg = Message(to=str(self.agent.jid))
         msg.thread = self.thread if self.thread != "__default__" else None
         msg.set_metadata("type", MessageType.PLAN_EXECUTE_REQUEST.value)

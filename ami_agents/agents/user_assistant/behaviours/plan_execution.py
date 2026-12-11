@@ -86,6 +86,9 @@ class PlanExecutionBehaviour(CyclicBehaviour):
         self._cancelled = False
         self._cancel_requester = None
         self._setup_done = False
+        # Ticks charged against `max_ticks`: those in which the tree could
+        # make progress. A tick that only waited on a request is not counted.
+        self._spent = 0
 
         # Signifier recording. This behaviour's whole involvement is to hold
         # the context it captured before the first tick and hand it back when
@@ -126,31 +129,58 @@ class PlanExecutionBehaviour(CyclicBehaviour):
     # -- ticking, and what a tick raised ----------------------------------
 
     def _tick(self) -> None:
-        """Tick the tree once, then deliver the alerts that tick raised.
+        """Tick the tree once, deliver the alerts it raised, note if it acted.
 
-        Every lifecycle ticks through here, so an `alert` node behaves the
-        same in an achievement, a maintenance or a dependency plan.
+        Returns nothing. Every lifecycle ticks through here, so an `alert`
+        node behaves the same in an achievement, a maintenance or a dependency
+        plan, and "when did this plan last act" is recorded the same way for
+        all of them.
         """
-        self.tree.tick_once()
-        self._deliver_alerts()
+        # 1. The actions not yet done before this tick: one of them reaching
+        #    SUCCESS during the tick means the plan acted. A `repeat` resets
+        #    its children each round, so every round that acts counts again.
+        pending = [node for node in self.tree.iterate()
+                   if isinstance(node, ActionAffordanceNode)
+                   and node.status is not Status.SUCCESS]
 
-    def _deliver_alerts(self) -> None:
+        # 2. Tick, and hand on what the tick raised.
+        self.tree.tick_once()
+        alerts = self._deliver_alerts()
+
+        # 3. Record the tick as the plan's latest action, if it was one.
+        if alerts or any(node.status is Status.SUCCESS for node in pending):
+            self.agent.plans.note_acted(self.plan_id)
+
+    def _waiting_on_io(self) -> bool:
+        """Whether some node of the tree still has a request in flight.
+
+        A tick that finds one has waited, not worked, so the tick budget
+        should not be charged for it: a device that answers in 650 ms would
+        otherwise fail a plan whose budget lasts 0.5 s of wall clock. The HTTP
+        client timeout bounds that wait instead.
+        """
+        return any(getattr(node, "_io_in_flight", False)
+                   for node in self.tree.iterate())
+
+    def _deliver_alerts(self) -> int:
         """One AlertBehaviour per alert the tree's alert nodes raised.
 
-        Delivering is its own task: the plan's next tick does not wait for a
-        chat message or a hook to finish.
+        Returns how many alerts were raised, so the caller can count raising
+        one as the plan acting. Delivering is its own task: the plan's next
+        tick does not wait for a chat message or a hook to finish.
         """
         # 1. What this tick raised, from every alert node of this plan's tree.
         raised = [alert for node in self.tree.iterate()
                   if isinstance(node, AlertNode) for alert in node.drain()]
         if not raised:
-            return
+            return 0
         # 2. Each on its own behaviour, on the plan's conversation.
         record = self.agent.plans.get(self.plan_id)
         conversation = record.plan.conversation_id if record else None
         for alert in raised:
             self.agent.add_behaviour(
                 AlertBehaviour(self.plan_id, conversation, alert, logger=self.logger))
+        return len(raised)
 
     def _finish(self, status: PlanStatus, error: Optional[str] = None) -> None:
         self.agent.plans.finish(self.plan_id, status, error=error)
@@ -374,10 +404,14 @@ class AchievementPlanBehaviour(PlanExecutionBehaviour):
         # between this call and the next.
         self._tick()
         status = self.tree.status
-        ticks = self.agent.plans.bump_tick(self.plan_id, status.name)
+        self.agent.plans.bump_tick(self.plan_id, status.name)
+        # A tick that only found a request still in flight made no progress
+        # and spends no budget; the HTTP timeout bounds that wait instead.
+        if not self._waiting_on_io():
+            self._spent += 1
 
         if status is Status.RUNNING:
-            if ticks >= self.max_ticks:
+            if self._spent >= self.max_ticks:
                 self.logger.warning(
                     f"Plan {self.plan_id} hit max_ticks ({self.max_ticks})")
                 self._finish(PlanStatus.FAILED, error="max ticks reached")
@@ -442,7 +476,10 @@ class MaintenancePlanBehaviour(PlanExecutionBehaviour):
         self._tick()
         status = self.tree.status
         self.agent.plans.bump_tick(self.plan_id, status.name)
-        self._burst_ticks += 1
+        # As for an achievement plan: waiting on a request in flight spends
+        # none of the burst's budget.
+        if not self._waiting_on_io():
+            self._burst_ticks += 1
 
         if status is not Status.RUNNING:
             count = self.agent.plans.bump_execution_count(self.plan_id)

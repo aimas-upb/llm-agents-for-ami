@@ -14,13 +14,22 @@ Two additions are switched on per goal, when its structure has to name them:
     with_environment   each room's environment variables, and which device
                        affordances read them -- ambiguous goals and conditions
 
+and the actions can be switched off (`with_actions=False`) when nothing is to
+be done: a state question ("what is the temperature of flood_sensor_1?") reads
+properties only, so it gets every device that reports, sensors included, and
+no action affordances.
+
 Nothing here is a URI. Every element is named by its type and its `td:title`,
 which is how the parser refers to it in return; target URLs are resolved later,
 against the graph, by whoever builds the plan.
 
 Scoping, per goal (`scope_artifacts`):
 
-    1.   small home (artifacts < max OR actions < max)  -> everything
+    1.   small home -> everything. Small means both counts within their
+         limits: artifacts <= max AND, for a view with actions (a goal),
+         action affordances <= max; for a view without actions (a state
+         question), property affordances <= max. Either count above its
+         limit -> scoped as below.
     2.2  several workspaces hold artifacts -> the rooms named in the goal,
          plus the rooms holding each named device family that none of the
          named rooms has; else everything
@@ -57,11 +66,15 @@ from ....shared.utils.namespaces import (
     shorten,
 )
 from ....shared.utils.vocabulary import vocabulary
+from ....shared.utils.workspace_scope import place_of_workspace
 from .capability_resolution import property_branch
 
 # Fallbacks for the thresholds in `agents.yaml > env_explorer > actuation_context`.
 DEFAULT_MAX_ARTIFACTS = 15
 DEFAULT_MAX_ACTION_AFFORDANCES = 50
+# The same limit for a view without actions (a state question), on what it
+# lists instead: the typed property affordances.
+DEFAULT_MAX_PROPERTY_AFFORDANCES = 75
 
 
 # --------------------------------------------------------------------------
@@ -263,9 +276,11 @@ def _property(graph: Graph, affordance: Any,
 
 
 def _artifact(graph: Graph, artifact: Any,
-              with_properties: bool = False) -> Dict[str, Any]:
+              with_properties: bool = False,
+              with_actions: bool = True) -> Dict[str, Any]:
     """One artifact as the goal context lists it: title, types, label, vendor,
-    actions and, on request, its properties with the action that writes each.
+    actions (unless `with_actions` is off) and, on request, its properties with
+    the action that writes each.
 
     The structuring model copies classes and names from this entry, so it holds
     only what the TD graph states about the artifact.
@@ -289,8 +304,10 @@ def _artifact(graph: Graph, artifact: Any,
         value = graph.value(artifact, predicate)
         if value is not None:
             entry[key] = str(value)
-    # 4. The domain actions and, optionally, the properties they write.
-    actions = _domain_actions(graph, artifact)
+    # 4. The domain actions and, optionally, the properties they write. With
+    #    the actions left out, no property is shown as an action's: it shows
+    #    its own values, since there is no action listed to point to.
+    actions = _domain_actions(graph, artifact) if with_actions else []
     entry["actions"] = [_action(graph, a) for a in actions]
     if with_properties:
         # Which action writes each property: the target of its actsUpon is
@@ -369,20 +386,11 @@ def _environment(graph: Graph, workspace: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _space_class(graph: Graph, workspace: Any) -> Optional[str]:
-    """The room kind of a workspace, via the space it `homeont:hasSpace`."""
-    for space in graph.objects(workspace, HOMEONT.hasSpace):
-        classes = [t for t in _types_in(graph, space, HOMEONT)
-                   if t != "homeont:BuildingSpace"]
-        if classes:
-            return classes[0]
-    return None
-
-
 def build_actuation_context(graph: Graph,
                             artifacts: Optional[Set[Any]] = None,
                             with_properties: bool = False,
-                            with_environment: bool = False) -> Dict[str, Any]:
+                            with_environment: bool = False,
+                            with_actions: bool = True) -> Dict[str, Any]:
     """The workspace tree of what can be acted on -- and, on request, read.
 
     `artifacts` restricts the view to those artifacts (None means all).
@@ -393,11 +401,14 @@ def build_actuation_context(graph: Graph,
       affordances, and artifacts that only report (sensors) are kept.
     - `with_environment`: each room also lists its environment variables and
       the affordances that read them.
+    - `with_actions=False`: no artifact lists its actions, so only artifacts
+      with properties are kept (use it with `with_properties`).
 
     A workspace with nothing left beneath it is pruned, except that with the
     environment on and no scoping, a room is kept for its variables alone.
     """
     def relevant(entry: Dict[str, Any]) -> bool:
+        """Whether an artifact has anything this view shows."""
         return bool(entry["actions"] or (with_properties and entry.get("properties")))
 
     placement = _artifacts(graph)
@@ -416,7 +427,7 @@ def build_actuation_context(graph: Graph,
                 continue
             if artifacts is not None and artifact not in artifacts:
                 continue
-            entry = _artifact(graph, artifact, with_properties)
+            entry = _artifact(graph, artifact, with_properties, with_actions)
             if relevant(entry):
                 members.append(entry)
         members.sort(key=lambda a: str(a["title"]))
@@ -428,9 +439,13 @@ def build_actuation_context(graph: Graph,
         if not members and not subs and not keep_for_environment:
             return None
         out: Dict[str, Any] = {"title": _title(graph, workspace)}
-        space_class = _space_class(graph, workspace)
+        # Where its devices are: a room's class, or a device group's name
+        # (`workspace_scope`), each the structurer's way of naming the place.
+        space_class, group = place_of_workspace(graph, workspace)
         if space_class:
             out["space_class"] = space_class
+        if group:
+            out["group"] = group
         if environment and environment["variables"]:
             out["environment"] = environment
         out["artifacts"] = members
@@ -575,6 +590,8 @@ def render_actuation_context(context: Dict[str, Any]) -> str:
         lines.append(f"{indent}  name: \"{ws.get('title')}\"")
         if ws.get("space_class"):
             lines.append(f"{indent}  room class: {ws['space_class']}")
+        if ws.get("group"):
+            lines.append(f"{indent}  device group: \"{ws['group']}\"")
         if ws.get("environment"):
             _render_environment(ws["environment"], indent + "  ", lines)
         for art in ws.get("artifacts", []):
@@ -736,6 +753,8 @@ def scope_artifacts(graph: Graph, goal_text: Optional[str],
                     max_artifacts: int = DEFAULT_MAX_ARTIFACTS,
                     max_actions: int = DEFAULT_MAX_ACTION_AFFORDANCES,
                     with_properties: bool = False,
+                    with_actions: bool = True,
+                    max_properties: int = DEFAULT_MAX_PROPERTY_AFFORDANCES,
                     ) -> Tuple[Optional[Set[Any]], Dict[str, Any]]:
     """Which artifacts the view for this goal should hold.
 
@@ -745,20 +764,35 @@ def scope_artifacts(graph: Graph, goal_text: Optional[str],
     A match that selects nothing relevant -- a room this home does not have, or
     only sensors in a view without properties -- counts as no match, so it
     falls through rather than producing an empty view. With properties, a
-    sensor is relevant: a goal's condition may name it.
+    sensor is relevant: a goal's condition may name it. Without actions, only
+    what a device reports makes it relevant.
+
+    Whether the home is small enough to send whole is measured on what the
+    view lists: artifacts and action affordances for a view with actions,
+    artifacts and property affordances (`max_properties`) for one without.
     """
     def _actuatable(candidates: Iterable[Any]) -> Set[Any]:
+        """The candidates the view would show (see `build_actuation_context`)."""
         return {a for a in candidates
-                if _domain_actions(graph, a)
+                if (with_actions and _domain_actions(graph, a))
                 or (with_properties and _domain_properties(graph, a))}
 
+    # 1. The home's size, in what this view lists: its action affordances,
+    #    or, without actions, its typed property affordances.
     placement = _artifacts(graph)
-    action_count = sum(len(_domain_actions(graph, a)) for a in placement)
+    if with_actions:
+        affordance_count = sum(len(_domain_actions(graph, a)) for a in placement)
+        affordance_key, affordance_max = "action_affordances", max_actions
+    else:
+        affordance_count = sum(len(_domain_properties(graph, a)) for a in placement)
+        affordance_key, affordance_max = "property_affordances", max_properties
     scope: Dict[str, Any] = {"artifacts": len(placement),
-                             "action_affordances": action_count}
+                             affordance_key: affordance_count}
 
-    if (not goal_text or len(placement) < max_artifacts
-            or action_count < max_actions):
+    # 2. Only a small home is sent whole: BOTH counts within their limits.
+    #    Either count above its limit means scoping.
+    if (not goal_text or (len(placement) <= max_artifacts
+                          and affordance_count <= affordance_max)):
         scope["rule"] = "1-whole"
         return None, scope
 

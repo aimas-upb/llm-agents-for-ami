@@ -41,7 +41,8 @@ from rdflib import Graph, Literal, URIRef
 from rdflib.namespace import RDF
 
 from ....shared.models.goal_structure import NA, GoalSpec, GoalStructure
-from ....shared.utils.namespaces import JS, expand, shorten, sparql_prefixes
+from ....shared.utils.namespaces import JS, class_iris, expand, shorten, sparql_prefixes
+from ....shared.utils.workspace_scope import workspace_scope
 from .specific_capability_context import DIRECT_VALUE_KEY, json_schema
 
 # A direct-value input is sent wrapped as {DIRECT_VALUE_KEY: value}; a
@@ -97,7 +98,7 @@ def deterministic_goal(structure: GoalStructure) -> Optional[GoalSpec]:
 # left empty. Once pasted they are ordinary required patterns, not SPARQL
 # OPTIONALs: a class that does not fit removes the row. (Only the input schema
 # is OPTIONAL -- an action may take no input.)
-_QUERY = "\n" + sparql_prefixes("td", "hctl", "hmas", "homeont") + """\
+_QUERY = "\n" + sparql_prefixes("td", "hctl", "hmas", "homeont", "rdfs") + """\
 SELECT DISTINCT ?artifact ?artifactTitle ?aff ?target ?schema WHERE {
   ?artifact td:title ?artifactTitle ;
             td:hasActionAffordance ?aff .
@@ -127,10 +128,9 @@ _ARTIFACT_BLOCK = "?artifact a ?artifactClass ."
 # rejects a goal whose class was copied from a different action than its title.
 _CLASS_BLOCK = "?aff a ?affordanceClass ."
 
-# The device stands in the right kind of room: its workspace's space is of the
-# goal's location class.
-_LOCATION_BLOCK = ("?workspace hmas:contains ?artifact ; homeont:hasSpace ?space . "
-                   "?space a ?locationClass .")
+# The device's place -- the workspace containing it, reached by the goal's room
+# class or group name -- is built by `workspace_scope`, shared with every other
+# query that scopes a device by place.
 
 
 def find_actions(graph: Graph, goal: GoalSpec) -> List[Dict[str, Any]]:
@@ -150,16 +150,28 @@ def find_actions(graph: Graph, goal: GoalSpec) -> List[Dict[str, Any]]:
         bindings["artifactTitle"] = Literal(goal.artifact_name)
     if goal.affordance_name:
         bindings["affordanceTitle"] = Literal(goal.affordance_name)
-    artifact_block = class_block = location_block = ""
-    if goal.artifact_class:
-        artifact_block = _ARTIFACT_BLOCK
-        bindings["artifactClass"] = URIRef(expand(goal.artifact_class))
+    class_block = location_block = ""
+    # A device named by several classes ("homeont:AirPurifier,
+    # homeont:Dehumidifier", as the context shows a 2-in-1) must have each of
+    # them: one pattern per class.
+    artifact_block = " ".join(
+        _ARTIFACT_BLOCK.replace("?artifactClass", f"?artifactClass{i}")
+        for i, _ in enumerate(class_iris(goal.artifact_class)))
+    for i, cls in enumerate(class_iris(goal.artifact_class)):
+        bindings[f"artifactClass{i}"] = cls
     if goal.affordance_class:
         class_block = _CLASS_BLOCK
         bindings["affordanceClass"] = URIRef(expand(goal.affordance_class))
+    # The device's place: its workspace, reached by room class or group name.
+    if goal.location_class or goal.device_group:
+        location_block = workspace_scope(
+            "?artifact", "?workspace",
+            location="?locationClass" if goal.location_class else None,
+            group="?groupName" if goal.device_group else None)
     if goal.location_class:
-        location_block = _LOCATION_BLOCK
         bindings["locationClass"] = URIRef(expand(goal.location_class))
+    if goal.device_group:
+        bindings["groupName"] = Literal(goal.device_group)
     query = _QUERY % {"artifact_block": artifact_block, "class_block": class_block,
                       "location_block": location_block}
     rows = graph.query(query, initBindings=bindings)
@@ -321,6 +333,7 @@ def plan_explicit_goal(graph: Graph, goal: GoalSpec) -> Optional[Dict[str, Any]]
             f"No action {goal.affordance_name!r} on {goal.artifact_name!r}"
             + (f" (a {goal.artifact_class})" if goal.artifact_class else "")
             + (f" in a {goal.location_class}" if goal.location_class else "")
+            + (f" in the {goal.device_group!r} group" if goal.device_group else "")
             + (f" that performs {goal.affordance_class}" if goal.affordance_class else "")
             + ".")
     if len(distinct) > 1:

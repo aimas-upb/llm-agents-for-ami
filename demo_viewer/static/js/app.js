@@ -156,6 +156,7 @@ function applyPending(pending) {
 const EVENT_LABEL = {
   clarification: 'clarification', plan_proposal: 'plan proposal', no_plan: 'no plan',
   plan_rejected: 'plan rejected', execution_notice: 'execution', error: 'error',
+  alert: 'alert',
 };
 
 /** One chat line: user (blue, right), assistant (green, left), system (centred). */

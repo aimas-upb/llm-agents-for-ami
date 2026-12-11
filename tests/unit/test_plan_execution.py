@@ -14,6 +14,8 @@ from ami_agents.agents.user_assistant.behaviours.plan_management import (
     PlanManagementBehaviour,
 )
 from ami_agents.agents.user_assistant.registry import PlanRegistry, RequestRegistry
+from ami_agents.bt_planning.nodes.affordance_nodes import ActionAffordanceNode
+from ami_agents.bt_planning.nodes.alert_node import AlertNode
 from ami_agents.shared.models.messages import (
     META_PLAN_ID,
     MessageType,
@@ -122,6 +124,53 @@ class TestOneTickPerRun:
         record = agent.plans.get("plan-1")
         assert record.plan.status is PlanStatus.FAILED
         assert record.error == "max ticks reached"
+
+
+class TestLastActed:
+    """A tick in which an action completes, or an alert is raised, is when
+    the plan last acted (the Plans view's "last triggered")."""
+
+    @pytest.mark.asyncio
+    async def test_an_action_reaching_success_marks_the_plan_acted(self):
+        # 1. One action node, still running before the tick.
+        agent = make_agent(); register(agent)
+        behaviour = make_executor(agent)
+        action = MagicMock(spec=ActionAffordanceNode)
+        action.status = Status.RUNNING
+        behaviour.tree.iterate = MagicMock(return_value=[action])
+
+        # 2. A tick in which it stays running: the plan has not acted.
+        behaviour._tick()
+        assert agent.plans.get("plan-1").last_acted_at is None
+
+        # 3. A tick in which it succeeds: the plan acted.
+        behaviour.tree.tick_once = MagicMock(
+            side_effect=lambda: setattr(action, "status", Status.SUCCESS))
+        behaviour._tick()
+        assert agent.plans.get("plan-1").last_acted_at is not None
+
+    @pytest.mark.asyncio
+    async def test_an_action_already_done_does_not_count_again(self):
+        # An action that was SUCCESS before the tick did not act in it.
+        agent = make_agent(); register(agent)
+        behaviour = make_executor(agent)
+        action = MagicMock(spec=ActionAffordanceNode)
+        action.status = Status.SUCCESS
+        behaviour.tree.iterate = MagicMock(return_value=[action])
+        behaviour._tick()
+        assert agent.plans.get("plan-1").last_acted_at is None
+
+    @pytest.mark.asyncio
+    async def test_raising_an_alert_marks_the_plan_acted(self):
+        # An alert node that raised one alert during the tick.
+        agent = make_agent(); register(agent)
+        behaviour = make_executor(agent)
+        alert_node = MagicMock(spec=AlertNode)
+        alert_node.drain = MagicMock(return_value=[MagicMock(text="too hot")])
+        behaviour.tree.iterate = MagicMock(return_value=[alert_node])
+        behaviour._tick()
+        assert agent.plans.get("plan-1").last_acted_at is not None
+        agent.add_behaviour.assert_called_once()
 
 
 class TestMaintenance:
@@ -408,6 +457,32 @@ class TestPlanManagement:
         # Addressed by its own plan id, so control messages reach just this plan.
         template = agent.add_behaviour.call_args[0][1]
         assert template._metadata[META_PLAN_ID] == "plan-1"
+
+    @pytest.mark.asyncio
+    async def test_a_long_running_entry_is_kept_on_the_plan(self):
+        """`long_running` from the plan's entry is kept in the plan's
+        metadata, so a viewer can tell a plan that watches without end."""
+        # 1. A dependency plan whose entry repeats without end.
+        agent = make_agent()
+        agent.bt_dependency_tick_period = 0.0
+        agent.requests.open("req-1", "thread-a", "whenever it is hot, cool down")
+        manager = PlanManagementBehaviour()
+        manager.agent = agent
+        manager.send = AsyncMock()
+        msg = MagicMock()
+        msg.get_metadata = lambda k: (
+            MessageType.PLAN_EXECUTE_REQUEST.value if k == "type" else None)
+        msg.body = json.dumps({
+            "plan_id": "plan-1", "request_id": "req-1", "thread": "thread-a",
+            "goal_description": "whenever it is hot, cool down",
+            "plan": {"plans": [{"tree": TREE, "execution_mode": "dependency",
+                                "long_running": True}]}})
+
+        # 2. Accepted: a dependency plan, marked long-running.
+        await manager._accept(msg)
+        plan = agent.plans.get("plan-1").plan
+        assert plan.plan_type is PlanType.DEPENDENCY
+        assert plan.metadata["long_running"] is True
 
     @pytest.mark.asyncio
     async def test_a_multi_plan_envelope_becomes_several_plans(self):

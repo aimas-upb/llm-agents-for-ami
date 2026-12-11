@@ -1,5 +1,7 @@
 """The profiling checklist and the resolution of the model's answers."""
 
+import json
+
 import pytest
 
 from ami_agents.agents.interaction_solver.utils.goal_profile import (
@@ -20,6 +22,9 @@ def _structure(goals, predicates=None):
 
 ACHIEVE = {"goal_specificity": "explicit", "goal_kind": "achievement"}
 MAINTAIN = {"goal_specificity": "explicit", "goal_kind": "maintenance"}
+# A predicate whose property and value are already known: it raises no
+# predicate_condition question, so a test about another rule sees only that.
+DETERMINED = {"property_name": "p", "target_value_determined": "1"}
 
 
 class TestChecklist:
@@ -32,7 +37,7 @@ class TestChecklist:
              "G4": {**ACHIEVE, "timing": {"completes_with": "G2"}},
              "G5": {**ACHIEVE, "timing": {"starts": "after_goal", "ref_goal": "G1"}},
              "G6": {**ACHIEVE, "timing": {"starts": "on_trigger"}}},
-            {"P1": {"predicate_subject": "device_property", "role": "trigger",
+            {"P1": {**DETERMINED, "predicate_subject": "device_property", "role": "trigger",
                     "applies_to": ["G6"], "offset_direction": "before",
                     "offset_text": "1 minute"}}))
         assert [(c["question"], c["target"], c.get("ref")) for c in checklist] == [
@@ -47,7 +52,7 @@ class TestChecklist:
         hold is waited out in the tree (`dependency_compiler._held`)."""
         checklist = build_checklist(_structure(
             {"G1": {**ACHIEVE, "timing": {"starts": "on_trigger"}}},
-            {"P1": {"predicate_subject": "device_property", "role": "trigger",
+            {"P1": {**DETERMINED, "predicate_subject": "device_property", "role": "trigger",
                     "applies_to": ["G1"], "offset_direction": "held",
                     "offset_text": "5 minutes"}}))
         assert checklist == []
@@ -58,7 +63,7 @@ class TestChecklist:
         event's time left are still asked, for the check before planning."""
         checklist = build_checklist(_structure(
             {"G1": {**ACHIEVE, "timing": {"starts": "now", "completes_with": "P1"}}},
-            {"P1": {"predicate_subject": "device_property", "role": "trigger",
+            {"P1": {**DETERMINED, "predicate_subject": "device_property", "role": "trigger",
                     "applies_to": ["G1"]}}))
         assert [(c["question"], c["target"], c.get("ref")) for c in checklist] == [
             ("completion_timing", "G1", "P1"), ("time_to_event", "P1", None)]
@@ -86,13 +91,52 @@ class TestChecklist:
         checklist = build_checklist(_structure(
             {"G1": {**MAINTAIN, "timing": {"starts": "now"}},
              "G2": {**ACHIEVE, "timing": {"starts": "after_goal", "ref_goal": "G1"}}},
-            {"P1": {"role": "scope", "applies_to": ["G1"]}}))
+            {"P1": {**DETERMINED, "role": "scope", "applies_to": ["G1"]}}))
         assert [c["question"] for c in checklist] == ["maintenance_profile"]
 
+    def test_a_predicate_without_its_value_asks_its_condition(self):
+        """"if there is solar": the property is named but no value, so the
+        model is asked for the comparison and value (`needs_condition`); a
+        predicate with both, or a filter, asks nothing."""
+        checklist = build_checklist(_structure(
+            {"G1": {**ACHIEVE, "timing": {"starts": "now"}}},
+            {"P1": {"predicate_subject": "device_property", "role": "guard",
+                    "applies_to": ["G1"], "property_name": "pv_power",
+                    "target_value_text": "solar"},
+             "P2": {**DETERMINED, "predicate_subject": "device_property",
+                    "role": "guard", "applies_to": ["G1"]},
+             "P3": {"predicate_subject": "device_property", "role": "filter",
+                    "applies_to": ["G1"]}}))
+        assert [(c["question"], c["target"]) for c in checklist] == [
+            ("predicate_condition", "P1")]
+
     def test_the_prompt_takes_its_three_inputs(self):
-        prompt = render_goal_profile_prompt("STRUCT", "CTX", "LIST")
-        assert prompt.rstrip().endswith("checklist:\nLIST")
+        """The three inputs go in as given; the prompt's own JSON stays."""
+        checklist = json.dumps([{"id": "Q1", "question": "dependency_anchor",
+                                 "target": "G2", "ref": "G1"}])
+        prompt = render_goal_profile_prompt("STRUCT", "CTX", checklist)
+        assert prompt.rstrip().endswith("checklist:\n" + checklist)
         assert "goal_structure:\nSTRUCT" in prompt and "{" in prompt   # JSON kept
+
+    def test_only_the_questions_asked_are_explained(self):
+        """A checklist asking one question type gets that type's instructions
+        and only the examples using nothing else."""
+        # 1. Only predicate_condition: its section, no other, and no example
+        #    (none of the examples is about it).
+        prompt = render_goal_profile_prompt("S", "C", json.dumps(
+            [{"id": "Q1", "question": "predicate_condition", "target": "P1"}]))
+        assert "### `predicate_condition`" in prompt
+        for other in ("maintenance_profile", "dependency_anchor",
+                      "completion_timing", "time_to_event"):
+            assert f"### `{other}`" not in prompt
+        assert "## Examples" not in prompt and "### Example" not in prompt
+        assert "## Rules" in prompt and "## Output" in prompt
+
+        # 2. dependency_anchor: Example 1 (that question alone) is kept;
+        #    Example 2 (maintenance_profile, time_to_event) is not.
+        prompt = render_goal_profile_prompt("S", "C", json.dumps(
+            [{"id": "Q1", "question": "dependency_anchor", "target": "G2", "ref": "G1"}]))
+        assert "### Example 1" in prompt and "### Example 2" not in prompt
 
 
 CHECKLIST = [{"id": "Q1", "question": "dependency_anchor", "target": "G2", "ref": "G1"},

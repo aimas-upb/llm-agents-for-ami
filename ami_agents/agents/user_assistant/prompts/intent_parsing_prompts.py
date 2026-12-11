@@ -106,13 +106,6 @@ You parse a single smart home intent already classified as `ENV_STATE_REQUEST` (
 
 Set any field to `null` when the request does not determine it. Never write `"NA"`, `"unknown"`, or `""` (a later stage must tell "not specified" apart from a real value). The fields `device_property` and `environment_variable` are mutually exclusive, so at most one is not null.
 
-## device_property or environment_variable
-
-- Choose **device_property** (look in the `device_properties` section) for a property a device reports about itself (e.g. its mode, setpoint, level, or a quantity it measures internally).
-- Choose **environment_variable** (look in the `environment_variables` section) for a property of a space's environment (e.g. temperature, humidity), belonging to no single device.
-
-Decide by what the request names: a device points to `device_property`, a bare room points to `environment_variable`. (For "temperature" this cue decides: "how cold is the freezer" names a device and targets its interior via `device_property`, while "how warm is the kitchen" names only a room and targets its environment via `environment_variable`.)
-
 ## Selecting the property class
 
 Each section of the ontology context is a tree. Its key is the section's root class, and every node lists its more specific classes under `subclasses` (each subclass is a more specific version of the node it sits under). Your goal is the **most specific class whose meaning the request still supports**. A class more specific than the request warrants asserts something the request never said; a class more general than necessary fails to pin down the property.
@@ -120,7 +113,7 @@ Each section of the ontology context is a tree. Its key is the section's root cl
 Judge meaning from each node's `description`, not its class name (names can mislead).
 
 1. State, in your own words, the exact property the request asks about (for example "whether it is powered on", "the fan's named speed setting", or "a measured temperature").
-2. Pick the tree to search. For `device_property`, choose among the four roots under `device_properties` by what the property is: `homeont:ActuatableDeviceProperty` (something that can be changed), `homeont:DeviceStateProperty` (a condition the device is in), `homeont:DeviceCapabilityProperty` (what the device supports), `sosa:ObservableProperty` (a quantity the device measures about itself). For `environment_variable`, search the tree under `environment_variables`.
+2. Pick the tree to search by what the property you stated is: `homeont:ActuatableDeviceProperty` (something that can be changed), `homeont:DeviceStateProperty` (a condition the device is in), `homeont:DeviceCapabilityProperty` (what the device supports), `sosa:ObservableProperty` under `device_properties` (a quantity the device measures about itself), or the tree under `environment_variables` (a property of the space the device is in). A tree under `device_properties` fills `device_property`; the `environment_variables` tree fills `environment_variable`.
 3. Walk down from the root. At each level, move into the subclass whose `description` matches the property you stated; stop when no subclass of the current node still fits the request:
    - If the request identifies a kind of device, keep descending to the node whose `description` restricts the property to that same device.
    - If the request does not identify a device, stop at the node that applies to the property irrespective of device; do not descend into one restricted to a device.

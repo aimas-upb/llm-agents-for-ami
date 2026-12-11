@@ -12,12 +12,16 @@ accepts. Fetches the TD graph once, then per structure:
                            structure carries that outcome; nothing else runs.
     2. predicates          resolved to the properties they read
                            (`utils/dependency_context.py`); one that cannot be
-                           read or has no value -> an error entry.
+                           read -> an error entry. One without a value or
+                           property is left to profiling.
     3. profiling           the checklist (`utils/goal_profile.py`); when it has
                            questions, one small-model call with GOAL_PROFILE_PROMPT
                            and each id's devices; answers resolved, unanswered
                            ones on their fallbacks. An inconsistent structure ->
-                           an impossible entry.
+                           an impossible entry. A predicate_condition answer
+                           completes its predicate, which is resolved again;
+                           one still without a value or property -> an error
+                           entry.
     3b. times              a goal whose start / end the user also stated as a
                            clock time: the two must name the same moment; a
                            goal that completes with a goal or event ("so both
@@ -91,10 +95,11 @@ from ..utils.dependency_context import (
     profile_context,
     property_info,
     resolve_predicate,
+    undetermined,
 )
 from ..utils.environment_graph import fetch_environment_graph
 from ..utils.explicit_goal_plan import deterministic_goal
-from ..utils.goal_profile import InconsistentStructure, build_checklist
+from ..utils.goal_profile import InconsistentStructure, apply_conditions, build_checklist
 from ..utils.condition_check import guard_trees
 from ..utils.condition_guard import drop_satisfied, guards_wire
 from ..utils.cycle_guard import guard_cycles
@@ -218,6 +223,20 @@ class DependencyGoalPlanningBehaviour(OneShotBehaviour):
         profile, fallbacks, asked = await self._profile(graph, structure, checklist,
                                                         devices, targets, trace)
         llm = llm or asked
+        # 3.3 Predicates completed by profiling are read again with their
+        #     property and value; any predicate still without them stops here.
+        structure, completed = apply_conditions(structure, profile)
+        for pid in completed:
+            target = resolve_predicate(graph, structure.predicates[pid])
+            if isinstance(target, str):
+                raise _Stop({"tree": None, "error": "unresolvable_predicate",
+                             "explanation": f"{pid}: {target}"})
+            targets[pid] = target
+        for pid, pred in structure.predicates.items():
+            reason = undetermined(pred, targets[pid])
+            if reason:
+                raise _Stop({"tree": None, "error": "unresolvable_predicate",
+                             "explanation": f"{pid}: {reason}"})
         started = self._timed("profiling", started)
 
         # 3b. Stated clock times against their relative timing, and "finish

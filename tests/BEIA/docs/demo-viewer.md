@@ -29,33 +29,41 @@ The viewer starts only the three agents. Everything else must already be running
 - the [HASP README](../../../ami_agents/environment/integration/HomeAssistant/README.md): semantic typing and the home's clock;
 - the [BEIA simulator](https://github.com/aimas-upb/beia-living-lab-simulator).
 
-Before each session, start these in this order and check each one:
-
-| Service | Check |
-|---|---|
-| Prosody (XMPP) | `ss -ltn \| grep :5222` |
-| MQTT broker | `ss -ltn \| grep :1883` |
-| Home Assistant | http://localhost:8123 opens |
-| The BEIA simulator | `sensor.sim_time` changes in Home Assistant |
-| HASP, on port 8080, with the BEIA areas | `curl -s http://localhost:8080/workspaces/garaj/artifacts` answers |
-
-HASP is started by hand here, from a terminal set up as in [Running the tests › The terminal's settings](../README.md#the-terminals-settings):
+Prosody, the MQTT broker and Home Assistant are long-running services: Prosody starts at boot, and the broker and Home Assistant run as Docker containers. Check that they are up:
 
 ```bash
-cd ami_agents/environment/integration/HomeAssistant && source prepare-adapter-env.sh
-export AREAS="peroni_22,garaj,telemetrie,invertoare,solaredge"
-export SEMANTIC_CONFIG="$PWD/homelab.yaml"
-export CLOCK_ENTITY="sensor.sim_time"
-conda run --no-capture-output -n ami-agents uvicorn hasp:app --port 8080
+ss -ltn | grep -E ':5222|:1883|:8123'      # Prosody, MQTT, Home Assistant
 ```
 
-**The viewer's XMPP account.** The viewer talks to the agents as `web_interface@localhost`, with the password in `SPADE_PASSWORD`. Create the account once:
+Then start the two BEIA-specific processes, each in its own terminal, from the repository root.
+
+**1. The BEIA simulator.** It needs the MQTT account it was set up with, and the Home Assistant token from `.env`:
 
 ```bash
-sudo prosodyctl register web_interface localhost <SPADE_PASSWORD>
+cd ../BEIA-virtual        # your clone of beia-living-lab-simulator
+python3 beia_virtual_lab.py --host localhost --username <mqtt user> --password <mqtt password> \
+    --ha-url http://localhost:8123 --ha-token "$(grep '^HA_TOKEN=' ../llm-agents-for-ami/.env | cut -d= -f2-)"
 ```
 
-To use another existing account, set `DEMO_VIEWER_JID`, and `DEMO_VIEWER_PASSWORD` if its password differs. For example, `DEMO_VIEWER_JID=orchestrator@localhost` reuses the benchmark's account. Don't run the viewer and the benchmark runner at the same time if they share an account.
+Check that `sensor.sim_time` changes in Home Assistant.
+
+**2. HASP, serving the BEIA lab on port 8080.** One command. `--profile beia` names the BEIA lab's HASP profile: the `hasp:` block of `ami_agents/environment/integration/HomeAssistant/beia.yaml`, with its areas, its clock and its port. Home Assistant's token comes from `.env`:
+
+```bash
+conda run --no-capture-output -n ami-agents \
+    python ami_agents/environment/integration/HomeAssistant/hasp.py --profile beia
+```
+
+Add `--log-level debug` for more detail.
+
+The profile overrides any `AREAS`, `SEMANTIC_CONFIG` or `CLOCK_ENTITY` set in the shell or in `.env`; those only supply defaults. HASP prints the settings it resolved on start. Check that it serves the BEIA areas:
+
+```bash
+curl -s http://localhost:8080/ | grep -o 'workspaces/[a-z0-9_]*'   # garaj, peroni_22, solaredge, ...
+curl -s http://localhost:8080/_clock                               # {"now": ...}
+```
+
+**The viewer's XMPP account.** The viewer logs in with the account its profile names in `user_jid`. The `beia` profile names the one the benchmark already uses, `orchestrator@localhost`, so there is nothing to set. Don't run the viewer and the benchmark at the same time with the same account.
 
 ## Start the viewer
 
@@ -158,6 +166,14 @@ Two header buttons open the lab's graph in a new tab, starting from its platform
 
 The explorer only reads resources from the platform's own address.
 
+## Plans
+
+The **Plans** header button opens, in a new tab, every plan the assistant has seen since the agents were started:
+- **Achievement** plans, the ones that finish, are grouped as **Running**, **Finalized** (completed, failed or cancelled) and **Rejected** (proposed, then refused by you).
+- **Maintenance** plans keep watching: standing requests such as "whenever …" or "if … then …" with no end. A rejected one is listed here too, marked rejected.
+
+Each plan shows when it was registered (for a rejected plan, when it was proposed), and a maintenance plan also shows when it last triggered: the last time one of its actions completed or it raised an alert. **what it does** unfolds the summary you were shown and the plan's behaviour tree. The page refreshes itself every 2 seconds. Starting the agents again empties it; after **■ Stop agents** it keeps showing the last run.
+
 ## Stop
 
 **■ Stop agents** stops the agents, and with them any plans they are running. The debug log is closed.
@@ -179,7 +195,8 @@ The viewer is configured per environment by a profile in `demo_viewer/profiles/`
 
 | Symptom | Cause and fix |
 |---|---|
-| "The platform root … does not answer" | HASP is not running on port 8080, or not with the BEIA areas. Start it as in [What must be running](#what-must-be-running). |
+| "The platform root … does not answer" | HASP is not running on port 8080. Start it as in [What must be running](#what-must-be-running). |
+| The agents discover lab308 / lab308e devices, not the BEIA lab's | HASP was started without `--profile beia`, so it took `AREAS` and `SEMANTIC_CONFIG` from `.env` (lab308). Restart it as in [What must be running](#what-must-be-running), then stop and start the agents. |
 | The start hangs at "Waiting for environment discovery" | HASP answers but the agents cannot read the lab. Check `curl -s http://localhost:8080/workspaces/garaj/artifacts`, then the debug log. |
 | The start fails right after "Starting UserAssistant" or the agents never answer | An XMPP account is missing or its password is wrong. Register the accounts (see [What must be running](#what-must-be-running)) and check `SPADE_PASSWORD` in `.env`. |
 | "OPENAI_API_KEY is not set" | Add it to `.env` ([docs/configuration.md](../../../docs/configuration.md)). |

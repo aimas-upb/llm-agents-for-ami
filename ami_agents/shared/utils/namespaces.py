@@ -269,6 +269,19 @@ def expand(value: TermLike) -> str:
     return str(term)
 
 
+def class_iris(value: Optional[str]) -> List[URIRef]:
+    """The IRIs of the classes a goal slot names, in order.
+
+    A device of several classes is shown to the models as its CURIEs joined by
+    ", " (`device_classes`: "homeont:AirPurifier, homeont:Dehumidifier"), and
+    a goal copies that text into its `artifact_class`. Read as one class it
+    names nothing; split here, each part is a class the device must have.
+    Empty or None gives [].
+    """
+    parts = [part.strip() for part in (value or "").split(",")]
+    return [URIRef(expand(part)) for part in parts if part]
+
+
 def in_namespace(value: TermLike, namespace: Namespace) -> bool:
     """Is this term defined in `namespace`?
 

@@ -26,7 +26,7 @@ field's vocabulary become None -- because its input is LLM output.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 NA = "NA"
 
@@ -65,6 +65,18 @@ def _text(value: Any) -> Optional[str]:
     if not text or text.lower() in ("na", "null", "none"):
         return None
     return text
+
+
+def _place(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[str]]:
+    """`(location_class, device_group)` of a goal or predicate; at most one set.
+
+    A device's workspace is a room or a device group, never both
+    (`shared/utils/workspace_scope.py`). Given both, the group is kept: it
+    names one workspace, while a room class alongside it can only be a name
+    mistaken for a class -- and requiring both would match no device.
+    """
+    location, group = _text(data.get("location_class")), _text(data.get("device_group"))
+    return (None, group) if group else (location, None)
 
 
 def _flag(value: Any) -> bool:
@@ -269,7 +281,10 @@ class GoalSpec:
     goal_specificity: Optional[str] = None
     goal_kind: Optional[str] = None
     intent_text: Optional[str] = None
+    # Where the device is: a room by class, or a device group by name; never
+    # both (`_place`).
     location_class: Optional[str] = None
+    device_group: Optional[str] = None
     artifact_class: Optional[str] = None
     artifact_name: Optional[str] = None
     affordance_class: Optional[str] = None
@@ -321,11 +336,13 @@ class GoalSpec:
     @classmethod
     def from_dict(cls, data: Any) -> "GoalSpec":
         data = data if isinstance(data, dict) else {}
+        location_class, device_group = _place(data)
         return cls(
             goal_specificity=_choice(data.get("goal_specificity"), SPECIFICITIES),
             goal_kind=_choice(data.get("goal_kind"), GOAL_KINDS),
             intent_text=_text(data.get("intent_text")),
-            location_class=_text(data.get("location_class")),
+            location_class=location_class,
+            device_group=device_group,
             artifact_class=_text(data.get("artifact_class")),
             artifact_name=_text(data.get("artifact_name")),
             device_reference=_choice(data.get("device_reference"), DEVICE_REFERENCES),
@@ -374,6 +391,7 @@ class GoalSpec:
         else:
             out.update({
                 "location_class": self.location_class,
+                "device_group": self.device_group,
                 "artifact_class": self.artifact_class,
                 "artifact_name": self.artifact_name,
                 "affordance_class": self.affordance_class,
@@ -400,8 +418,10 @@ class PredicateSpec:
     predicate_specificity: Optional[str] = None
     predicate_subject: Optional[str] = None
     predicate_text: Optional[str] = None
-    # Device property
+    # Device property; its place is a room by class or a group by name,
+    # never both (`_place`).
     location_class: Optional[str] = None
+    device_group: Optional[str] = None
     artifact_class: Optional[str] = None
     artifact_name: Optional[str] = None
     property_class: Optional[str] = None
@@ -427,11 +447,13 @@ class PredicateSpec:
     @classmethod
     def from_dict(cls, data: Any) -> "PredicateSpec":
         data = data if isinstance(data, dict) else {}
+        location_class, device_group = _place(data)
         return cls(
             predicate_specificity=_choice(data.get("predicate_specificity"), SPECIFICITIES),
             predicate_subject=_choice(data.get("predicate_subject"), PREDICATE_SUBJECTS),
             predicate_text=_text(data.get("predicate_text")),
-            location_class=_text(data.get("location_class")),
+            location_class=location_class,
+            device_group=device_group,
             artifact_class=_text(data.get("artifact_class")),
             artifact_name=_text(data.get("artifact_name")),
             property_class=_text(data.get("property_class")),
@@ -471,6 +493,7 @@ class PredicateSpec:
         else:
             out.update({
                 "location_class": self.location_class,
+                "device_group": self.device_group,
                 "artifact_class": self.artifact_class,
                 "artifact_name": self.artifact_name,
                 "property_class": self.property_class,

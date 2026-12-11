@@ -210,7 +210,7 @@ def test_a_state_change_is_published_on_the_devices_topic(client):
 @pytest.fixture()
 def group_client(client, tmp_path, monkeypatch):
     """The same home, with Invertoare declared a device group and the
-    inverter's temperature named a device reading (as homelab.yaml does)."""
+    inverter's temperature named a device reading (as beia.yaml does)."""
     # 1. The home config.
     path = tmp_path / "home.yaml"
     path.write_text(
@@ -308,7 +308,7 @@ class TwoInOneHAREST(FakeHAREST):
 @pytest.fixture()
 def two_in_one(monkeypatch, tmp_path):
     """HASP over the 2-in-1 home, with the Blue Air typed both ways by the
-    home config (as homelab.yaml does)."""
+    home config (as beia.yaml does)."""
     # 1. The fake home.
     monkeypatch.setattr(appmod, "AREAS", set(), raising=False)
     monkeypatch.setattr(appmod, "ha_client", TwoInOneHAWS())

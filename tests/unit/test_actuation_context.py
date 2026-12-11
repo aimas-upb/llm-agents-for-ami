@@ -293,15 +293,29 @@ class TestMatching:
 @needs_corpus
 class TestScoping:
     def test_a_small_home_is_sent_whole(self, graph):
+        # Both counts within their limits: sent whole.
         artifacts, scope = scope_artifacts(graph, "turn on the kitchen light",
-                                           max_artifacts=1000, max_actions=0)
+                                           max_artifacts=1000, max_actions=1000)
         assert artifacts is None
         assert scope["rule"] == "1-whole"
 
-    def test_either_threshold_is_enough_to_send_it_whole(self, graph):
-        artifacts, _ = scope_artifacts(graph, "turn on the kitchen light",
-                                       max_artifacts=0, max_actions=1000)
-        assert artifacts is None
+    @pytest.mark.parametrize("limits", [
+        {"max_artifacts": 0, "max_actions": 1000},     # too many artifacts
+        {"max_artifacts": 1000, "max_actions": 0},     # too many actions
+    ])
+    def test_either_count_above_its_limit_scopes_a_goal(self, graph, limits):
+        # Whole only when BOTH counts are within limits.
+        _, scope = scope_artifacts(graph, "turn on the kitchen light", **limits)
+        assert scope["rule"] != "1-whole"
+
+    def test_the_limits_are_inclusive(self, graph):
+        # A home exactly at both limits is still sent whole.
+        _, scope = scope_artifacts(graph, "turn on the kitchen light",
+                                   max_artifacts=1000, max_actions=1000)
+        _, at = scope_artifacts(graph, "turn on the kitchen light",
+                                max_artifacts=scope["artifacts"],
+                                max_actions=scope["action_affordances"])
+        assert at["rule"] == "1-whole"
 
     def test_a_named_room_qualifies_the_device_it_names(self, graph):
         # Lights stand in every room; "kitchen" says which one is meant.
@@ -436,6 +450,46 @@ class TestProperties:
                                         **SCOPED)
         assert len(with_props) == 2                  # fan and sensor
 
+    def test_without_actions_only_what_reports_is_shown(self, sensor_home):
+        """A state question's view: the sensor with its reading, and neither
+        the fan (it reports nothing) nor any action."""
+        # 1. The view: properties on, actions off.
+        text = render_actuation_context(build_actuation_context(
+            sensor_home, with_properties=True, with_actions=False))
+
+        # 2. The sensor and its reading are there; the fan and actions are not.
+        assert 'name: "office_temperature_sensor"' in text
+        assert 'name: "temperature"' in text
+        assert "office_fan" not in text
+        assert "Action" not in text
+
+    def test_without_actions_the_size_is_measured_in_properties(self, sensor_home):
+        """A state question's view lists properties, so its size limit is on
+        property affordances; the action limit does not apply to it."""
+        # 1. Within the artifact and property limits: whole, however low the
+        #    action limit is.
+        goal = "what does the temperature sensor read"
+        _, scope = scope_artifacts(sensor_home, goal, with_properties=True,
+                                   with_actions=False, max_artifacts=2,
+                                   max_actions=0, max_properties=1)
+        assert scope["rule"] == "1-whole"
+        assert scope["property_affordances"] == 1
+
+        # 2. More properties than the limit: scoped.
+        _, scope = scope_artifacts(sensor_home, goal, with_properties=True,
+                                   with_actions=False, max_artifacts=2,
+                                   max_actions=1000, max_properties=0)
+        assert scope["rule"] != "1-whole"
+
+    def test_without_actions_a_named_sensor_alone_is_in_scope(self, sensor_home):
+        # Scoped by the sensor's name: only what reports counts, so the fan,
+        # which has only an action, is not chosen with it.
+        goal = "what does the temperature sensor read"
+        chosen, scope = scope_artifacts(sensor_home, goal, with_properties=True,
+                                        with_actions=False, **SCOPED)
+        assert scope["rule"] == "2.1-device"
+        assert [str(a) for a in chosen] == ["http://h/office/sensor#artifact"]
+
     @needs_corpus
     def test_device_properties_render_without_uris(self, graph):
         text = render_actuation_context(
@@ -492,6 +546,14 @@ class TestWrittenProperties:
         # No output block follows it: the action's input already lists the values.
         following = text.split(line, 1)[1].lstrip("\n").splitlines()[0]
         assert not following.strip().startswith("output:")
+
+    def test_without_actions_a_written_property_shows_its_own_values(self, graph):
+        # No action is listed to point at, so the property carries its output.
+        text = render_actuation_context(build_actuation_context(
+            graph, with_properties=True, with_actions=False))
+        assert "values: as Action" not in text
+        assert re.search(r'name: "fanMode"\n\s+property class: homeont:AirConditionerFanMode\n'
+                         r'\s+kind: actuatable\n\s+output:', text)
 
     def test_a_capability_keeps_its_type_but_not_its_gloss(self, graph):
         text = render_actuation_context(

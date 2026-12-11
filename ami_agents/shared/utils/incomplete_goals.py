@@ -1,6 +1,7 @@
 """Which kind of incomplete goal a goal is, by the slots it leaves empty.
 
-An incomplete goal names some of its room (L, `location_class`), device class
+An incomplete goal names some of its place (L: a room by `location_class`, or a
+device group by `device_group`), device class
 (C, `artifact_class`), device (N, `artifact_name`), action (A,
 `affordance_class` / `affordance_name`) and value words (V,
 `target_value_text`). What is missing decides who handles it, and how:
@@ -51,8 +52,12 @@ def incomplete_case(goal: GoalSpec) -> Optional[str]:
     if goal.goal_specificity != "incomplete":
         return None
 
+    # The goal's place (L): a room class or a device group's name, whichever
+    # the device's workspace has (`workspace_scope`).
+    place = goal.location_class or goal.device_group
+
     # Nothing names what the goal is about: only the user can say.
-    if not (goal.location_class or goal.artifact_class or goal.artifact_name):
+    if not (place or goal.artifact_class or goal.artifact_name):
         return UNNAMED
 
     # The action: known if either its class or its title was found. Without
@@ -63,8 +68,8 @@ def incomplete_case(goal: GoalSpec) -> Optional[str]:
         return VALUE_ONLY if goal.target_value_text else NO_ACTION
 
     # The action is known; what is missing is where, or on what.
-    if not goal.location_class and goal.artifact_class:
+    if not place and goal.artifact_class:
         return NO_LOCATION
-    if not goal.artifact_class and goal.location_class:
+    if not goal.artifact_class and place:
         return NO_CLASS
     return NO_NAME

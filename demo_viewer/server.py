@@ -13,13 +13,14 @@ The page (static/index.html) has:
 - right: the web log (results only: segmentation, goal structuring, final
   plans) and the chat (live chat, or the profile's predefined sequence);
 - header buttons opening the environment's knowledge graph in a new tab, raw
-  (the platform root's Turtle) or walked node by node (/demo/kg).
+  (the platform root's Turtle) or walked node by node (/demo/kg), and the
+  Plans view (/demo/plans): every plan of this agent run, by kind and status.
 
 Every agent log line goes to the debug log file instead
 (logs/demo_viewer/<profile>-<time>.log), never to the page.
 
 Routes (the viewer's own, registered before the HA catch-all):
-    GET  /demo, /demo/kg                   the pages
+    GET  /demo, /demo/kg, /demo/plans      the pages
     GET  /static/...                       their CSS / JS
     WS   /api/viewer/session               the session's messages; the user's lines
     GET  /api/viewer/status, /health       status; platform root / HA reachability
@@ -27,6 +28,7 @@ Routes (the viewer's own, registered before the HA catch-all):
     POST /api/viewer/mode                  live | sequence
     POST /api/viewer/sequence/run, /stop   the predefined sequence
     GET  /api/kg/resource?url=...          one KG resource, for the explorer
+    GET  /api/viewer/plans                 the Plans view's data (plans.py)
 """
 
 from __future__ import annotations
@@ -70,6 +72,9 @@ from demo_viewer.profiles import list_profiles  # noqa: E402
 from demo_viewer.session import ViewerSession  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+# Pages and their scripts change while the viewer is being worked on: the
+# browser must ask each time (a 304 when unchanged), never reuse a stale copy.
+NO_CACHE = {"Cache-Control": "no-cache"}
 DEFAULT_PORT = 8765
 DEFAULT_PROFILE = os.getenv("DEMO_VIEWER_PROFILE", "lab308e")
 
@@ -103,12 +108,17 @@ def create_app(profile_id: str, port: int) -> FastAPI:
     @app.get("/demo/")
     async def page_demo():
         """The viewer page."""
-        return FileResponse(STATIC_DIR / "index.html")
+        return FileResponse(STATIC_DIR / "index.html", headers=NO_CACHE)
 
     @app.get("/demo/kg")
     async def page_kg():
         """The KG explorer page (opened in its own tab)."""
-        return FileResponse(STATIC_DIR / "kg.html")
+        return FileResponse(STATIC_DIR / "kg.html", headers=NO_CACHE)
+
+    @app.get("/demo/plans")
+    async def page_plans():
+        """The Plans view page (opened in its own tab)."""
+        return FileResponse(STATIC_DIR / "plans.html", headers=NO_CACHE)
 
     @app.get("/static/{file_path:path}")
     async def static_file(file_path: str):
@@ -117,7 +127,7 @@ def create_app(profile_id: str, port: int) -> FastAPI:
         if STATIC_DIR.resolve() not in path.parents or not path.is_file() \
                 or path.suffix not in (".css", ".js", ".html"):
             return Response(status_code=404)
-        return FileResponse(path)
+        return FileResponse(path, headers=NO_CACHE)
 
     # -- status -------------------------------------------------------------------------
 
@@ -125,6 +135,11 @@ def create_app(profile_id: str, port: int) -> FastAPI:
     async def viewer_status():
         """The session status (the same message the WebSocket sends)."""
         return session.status()
+
+    @app.get("/api/viewer/plans")
+    async def viewer_plans():
+        """The UA's plans this run, grouped for the Plans view."""
+        return JSONResponse(session.plans(), headers=NO_CACHE)
 
     @app.get("/api/viewer/profiles")
     async def viewer_profiles():

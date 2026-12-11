@@ -1,6 +1,6 @@
 # Demo viewer profile: lab 308e (lights, blinds, AC, air quality), through
-# Home Assistant and HASP. Loaded by demo_viewer/profiles.py;
-# ${VAR:-default} reads the environment.
+# Home Assistant and HASP. Loaded by demo_viewer/profiles.py. Values are taken
+# as written: environment variables never override them.
 
 name: "Lab 308e"
 
@@ -8,15 +8,19 @@ name: "Lab 308e"
 environment: "lab308"
 
 # The HASP entry point of the environment's knowledge graph.
-platform_root: "${YGGDRASIL_URL:-http://localhost:8080/}"
+platform_root: "http://localhost:8080/"
 
 home_assistant:
-  url: "${HA_BASE_URL:-http://localhost:8123}"
+  url: "http://localhost:8123"
   dashboard_path: "/home/overview"
 
 # Plans read the system clock (the lab308e simulator runs in real time).
 env_vars:
   CLOCK_SOURCE: "system"
+
+# The viewer's own XMPP account (it must exist; this is the BEIA benchmark's).
+# Its password: DEMO_VIEWER_PASSWORD, else SPADE_PASSWORD, from .env.
+user_jid: "orchestrator@localhost"
 
 live_chat:
   confirmation_timeout: 600
@@ -32,4 +36,4 @@ discovery_timeout: 300
 prerequisites:
   - "Prosody (XMPP) on :5222"
   - "Home Assistant on :8123 with the lab308e area"
-  - "HASP on :8080 with AREAS=lab308e"
+  - "HASP on :8080 (python hasp.py --profile lab308e)"

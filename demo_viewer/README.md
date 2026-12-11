@@ -16,7 +16,7 @@ It has two modes:
 - **Live chat** (default). You type requests. The assistant's questions and plan proposals come back to the chat, and you answer them there.
 - **Sequence**. The profile's requests are sent in order. Each request ends when no plan can be produced, or when its plan is proposed and accepted automatically.
 
-The results log shows only the results of each request: segmentation (with `[GOAL I]`, `[GOAL II]`, … tags when there are several goals), goal structuring and the final plans. Everything the agents log goes to a debug log file instead, one per start, in `logs/demo_viewer/`. Two header buttons open the environment's knowledge graph from its platform root: as raw Turtle, or in a node-by-node explorer.
+The results log shows only the results of each request: segmentation (with `[GOAL I]`, `[GOAL II]`, … tags when there are several goals), goal structuring and the final plans. Everything the agents log goes to a debug log file instead, one per start, in `logs/demo_viewer/`. Two header buttons open the environment's knowledge graph from its platform root: as raw Turtle, or in a node-by-node explorer. A third, **Plans**, opens every plan of the current agent run, grouped as achievement (running, finalized, rejected) or maintenance; each unfolds to its summary and behaviour tree, and a maintenance plan shows when it last triggered.
 
 The viewer starts only the agents. XMPP, the platform (HASP or Yggdrasil) and any simulator must already be running.
 
@@ -55,7 +55,7 @@ To add an environment:
 | Variable | Default | Meaning |
 |---|---|---|
 | `DEMO_VIEWER_PROFILE` | `lab308e` | the profile when `--profile` is not given |
-| `DEMO_VIEWER_JID` | `web_interface@$SPADE_SERVER` | the viewer's XMPP account; it must exist (`prosodyctl register web_interface localhost <password>`) |
+| `DEMO_VIEWER_JID` | `web_interface@$SPADE_SERVER` | the viewer's XMPP account, used only when the profile names none in `user_jid` (both shipped profiles name `orchestrator@localhost`); it must exist (`prosodyctl register web_interface localhost <password>`) |
 | `DEMO_VIEWER_PASSWORD` | `$SPADE_PASSWORD` | its password |
 
 The agents' own settings (`OPENAI_API_KEY`, `SPADE_SERVER`, `SPADE_PASSWORD`, the per-agent passwords, `OPENAI_MODEL`) are read from `.env` as for the other runners ([docs/configuration.md](../docs/configuration.md)).
@@ -73,9 +73,10 @@ The agents' own settings (`OPENAI_API_KEY`, `SPADE_SERVER`, `SPADE_PASSWORD`, th
 | `panel_log.py` | turns the agents' request events into results-log entries |
 | `debug_log.py` | the debug log file |
 | `kg.py` | fetches one graph resource for the KG explorer |
+| `plans.py` | the Plans view's data: the UA's plans this run, by kind and status |
 | `ha_proxy.py` | serves Home Assistant from the viewer's own address, so its dashboard can be shown in a pane |
 | `profiles.py`, `profiles/` | profile loading, and the profiles |
-| `static/` | the pages (`index.html`, `kg.html`), their script and styles |
+| `static/` | the pages (`index.html`, `kg.html`, `plans.html`), their script and styles |
 
 ## How it talks to the assistant
 

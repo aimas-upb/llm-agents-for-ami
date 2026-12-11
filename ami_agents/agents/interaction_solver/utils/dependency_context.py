@@ -6,7 +6,9 @@ planner, so they are resolved here, deterministically:
 
     device predicate         the devices its names allow (find_artifacts), and
                              on each the property it reads -- by title, else by
-                             class
+                             class; none named yet: the devices alone, and the
+                             profiling step names the property
+                             (`goal_profile.needs_condition`)
     environment predicate    the readings of its variable in its room(s)
     ambiguous predicate      not resolvable: a qualitative condition ("while
                              it is stuffy") has no value to compare against
@@ -36,6 +38,7 @@ from .specific_capability_context import (
     _room_variables,
     artifact_affordances,
     device_classes,
+    device_group,
     device_location,
     find_artifacts,
     json_schema,
@@ -149,25 +152,32 @@ def artifact_of_url(graph: Graph, url: str) -> Optional[URIRef]:
 # --------------------------------------------------------------------------
 
 def resolve_predicate(graph: Graph, pred: PredicateSpec) -> Union[PredicateTarget, str]:
-    """The properties a predicate reads, or why it cannot be read."""
+    """The properties a predicate reads, or why it cannot be read.
+
+    A predicate without a value, or a device predicate naming no property, is
+    resolved too: the profiling step names its property and value from the
+    devices found here (`goal_profile.needs_condition`), and the planner checks
+    afterwards that it has both (`undetermined`)."""
+    # 1. A qualitative condition has nothing to compare against.
     if pred.predicate_specificity == "ambiguous":
         return ("a qualitative condition (" + str(pred.qualitative_condition or pred.predicate_text)
                 + ") has no value to compare against")
-    if pred.target_value_determined is None and pred.role != "filter":
-        return f"no determined value for {pred.predicate_text!r}"
 
-    # A device's own property.
+    # 2. A device's own property, on each device its names allow.
     if pred.predicate_subject == "device_property":
         artifacts = find_artifacts(graph, pred.artifact_name, pred.artifact_class,
-                                   pred.location_class)
+                                   pred.location_class, pred.device_group)
         target = PredicateTarget(artifacts=artifacts)
         for artifact in artifacts:
             info = _property_on(graph, artifact, pred.property_name, pred.property_class)
             if info is not None:
                 target.properties.append(info)
         if pred.role == "filter" and not (pred.artifact_name or pred.artifact_class
-                                          or pred.location_class):
+                                          or pred.location_class or pred.device_group):
             return target          # read on the goal's own devices, at compile time
+        if not target.properties and artifacts \
+                and not (pred.property_name or pred.property_class):
+            return target          # the devices; profiling names the property
         if not target.properties:
             return f"no device has the property read by {pred.predicate_text!r}"
         return target
@@ -189,6 +199,19 @@ def resolve_predicate(graph: Graph, pred: PredicateSpec) -> Union[PredicateTarge
     return target
 
 
+def undetermined(pred: PredicateSpec, target: PredicateTarget) -> Optional[str]:
+    """Why a resolved predicate still cannot be compiled, or None: no value to
+    compare against, or no property read. Checked after profiling, which may
+    have named both."""
+    if pred.role == "filter":
+        return None                # a filter's value is read per device when compiled
+    if pred.target_value_determined is None:
+        return f"no determined value for {pred.predicate_text!r}"
+    if not target.properties:
+        return f"no device has the property read by {pred.predicate_text!r}"
+    return None
+
+
 def _all_rooms(graph: Graph, property_class: str) -> List[Tuple[Any, Any]]:
     """Every (workspace, variable) of the class, for a predicate naming no room."""
     wanted = URIRef(expand(property_class))
@@ -206,9 +229,11 @@ def _all_rooms(graph: Graph, property_class: str) -> List[Tuple[Any, Any]]:
 # --------------------------------------------------------------------------
 
 def artifact_context(graph: Graph, artifact: Any) -> Dict[str, Any]:
-    """One device as the profiling model sees it."""
+    """One device as the profiling model sees it: its place is a room class or
+    a group name, whichever its workspace has."""
     return {"name": _title(graph, artifact), "class": device_classes(graph, artifact),
             "location_class": device_location(graph, artifact),
+            "device_group": device_group(graph, artifact),
             "affordances": artifact_affordances(graph, artifact)}
 
 

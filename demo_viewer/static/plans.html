@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!--
+  The Plans view: every plan the UserAssistant has seen this agent run, by kind
+  (achievement, maintenance) and status. Behaviour in static/js/plans.js; data
+  from /api/viewer/plans (demo_viewer/plans.py).
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AmI HMAS – Plans</title>
+<link rel="stylesheet" href="/static/css/viewer.css">
+</head>
+<body class="plans">
+
+<header>
+  <h1>AmI HMAS <span>Plans</span> — <span id="plans-profile">…</span></h1>
+  <div class="group"><span id="plans-updated" class="dt"></span></div>
+</header>
+
+<main>
+  <div id="plans-error"></div>
+  <section>
+    <h2>Achievement</h2>
+    <h3>Running <span class="count" id="count-running"></span></h3>
+    <div id="list-running" class="plan-list"></div>
+    <h3>Finalized <span class="count" id="count-finalized"></span></h3>
+    <div id="list-finalized" class="plan-list"></div>
+    <h3>Rejected <span class="count" id="count-rejected"></span></h3>
+    <div id="list-rejected" class="plan-list"></div>
+  </section>
+  <section>
+    <h2>Maintenance <span class="count" id="count-maintenance"></span></h2>
+    <div id="list-maintenance" class="plan-list"></div>
+  </section>
+</main>
+
+<script src="/static/js/plans.js"></script>
+</body>
+</html>

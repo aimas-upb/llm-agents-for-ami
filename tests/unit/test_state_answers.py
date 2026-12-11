@@ -102,22 +102,44 @@ class TestResolvedBasic:
     def test_a_single_reading(self):
         answer = resolved_basic({"affordances": [
             aff("homeont:Freezer", "homeont:CompartmentTemperature", -18.0)]})
-        assert answer == ("The Compartment Temperature of the Freezer in the "
+        assert answer == ("The Compartment Temperature of device_1 in the "
                           "Kitchen is -18.0.")
 
     def test_a_boolean_is_said_of_the_device(self):
         """"The On/Off Light On/Off of the On/Off Light" stutters."""
         answer = resolved_basic({"affordances": [
             aff("homeont:OnOffLight", "homeont:OnOffLightOnOff", True, "Bathroom")]})
-        assert answer == "The On/Off Light in the Bathroom is on."
+        assert answer == "device_1 in the Bathroom is on."
 
     def test_numeric_readings_are_averaged(self):
         answer = resolved_basic({"affordances": [
-            aff("homeont:AirConditioner", "homeont:AirTemperature", 22.4, "Utility Room"),
-            aff("homeont:HeatPump", "homeont:AirTemperature", 22.9, "Utility Room")]})
-        assert "the Air Conditioner reports 22.4" in answer
-        assert "the Heat Pump reports 22.9" in answer
+            aff("homeont:AirConditioner", "homeont:AirTemperature", 22.4,
+                "Utility Room", name="utility_ac"),
+            aff("homeont:HeatPump", "homeont:AirTemperature", 22.9,
+                "Utility Room", name="utility_heat_pump")]})
+        assert "utility_ac reports 22.4" in answer
+        assert "utility_heat_pump reports 22.9" in answer
         assert "On average, 22.65." in answer
+
+    def test_devices_of_one_kind_are_told_apart_by_their_names(self):
+        """Five water leak sensors: their kind repeated five times says
+        nothing about which read what; their titles do."""
+        # 1. Two sensors of one kind, each with its title.
+        answer = resolved_basic({"affordances": [
+            aff("homeont:WaterLeakSensor", "homeont:AirTemperature", 10.0,
+                "Peroni 22", name="flood_sensor_1"),
+            aff("homeont:WaterLeakSensor", "homeont:AirTemperature", 11.0,
+                "Peroni 22", name="flood_sensor_2")]})
+        # 2. Each named by its title, never by its kind.
+        assert "flood_sensor_1 reports 10.0" in answer
+        assert "flood_sensor_2 reports 11.0" in answer
+        assert "Water Leak Sensor" not in answer
+
+    def test_a_device_without_a_title_is_named_by_its_kind(self):
+        # The kind is the only name there is: "the Freezer", opening the sentence.
+        reading = aff("homeont:Freezer", "homeont:OnOff", True, "Kitchen", name=None)
+        assert resolved_basic({"affordances": [reading]}) == \
+            "The Freezer in the Kitchen is on."
 
     def test_discrete_readings_take_a_majority(self):
         answer = resolved_basic({"affordances": [
@@ -197,7 +219,7 @@ class TestResolvedArtifact:
                                      "manufacturer": "LG Electronics",
                                      "model": "Freezer"}]}
         answer = fallback(response)
-        assert "LG Electronics Freezer" in answer
+        assert "kitchen_freezer_1 (LG Electronics)" in answer
         assert "Kitchen" in answer
 
     def test_the_fallback_says_what_was_unavailable(self):
@@ -220,24 +242,27 @@ class TestFallback:
 
     def test_a_mismatch_still_lists_the_candidates(self):
         answer = fallback({"outcome": "mismatched_affordance", "affordances": [
-            aff("homeont:Fan", "homeont:FanOnOff", True),
-            aff("homeont:AirPurifier", "homeont:AirPurifierOnOff", False)]})
-        assert "the Fan" in answer and "the Air Purifier" in answer
+            aff("homeont:Fan", "homeont:FanOnOff", True, name="fan_1"),
+            aff("homeont:AirPurifier", "homeont:AirPurifierOnOff", False,
+                name="purifier_1")]})
+        assert "fan_1" in answer and "purifier_1" in answer
         assert answer.rstrip().endswith("?")
 
     def test_a_mismatch_names_makes_where_they_are_known(self):
         """Often the make is what tells two candidates apart."""
-        one = aff("homeont:Fan", "homeont:FanOnOff", True)
+        one = aff("homeont:Fan", "homeont:FanOnOff", True, name="fan_1")
         one["manufacturer"] = "Samsung Electronics"
-        two = aff("homeont:AirPurifier", "homeont:AirPurifierOnOff", False)
+        two = aff("homeont:AirPurifier", "homeont:AirPurifierOnOff", False,
+                  name="purifier_1")
         two["manufacturer"] = "LG Electronics"
         answer = fallback({"outcome": "mismatched_affordance",
                            "affordances": [one, two]})
-        assert "Samsung Electronics Fan" in answer
-        assert "LG Electronics Air Purifier" in answer
+        assert "fan_1 (Samsung Electronics)" in answer
+        assert "purifier_1 (LG Electronics)" in answer
 
     def test_a_structured_reading_still_reports_its_value(self):
+        # The title opens the sentence as written: its case is its name.
         answer = fallback({"outcome": "resolved_affordance", "affordances": [
             aff("homeont:Tv", "homeont:ChannelCurrentChannel",
-                {"Name": "BBC One"})]})
-        assert "TV" in answer and "BBC One" in answer
+                {"Name": "BBC One"}, name="LG TV")]})
+        assert answer.startswith("LG TV reports") and "BBC One" in answer

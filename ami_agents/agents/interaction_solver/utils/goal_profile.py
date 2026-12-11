@@ -32,6 +32,12 @@ Checklist rules:
                                                        completion check)
     a trigger of a goal whose device the request       time_to_event (for the
       also starts by the clock                         trigger check)
+    a predicate with no determined value, or a         predicate_condition: the
+      device predicate naming no property               property it reads and
+                                                       the value, in that
+                                                       property's unit
+                                                       ("2 kW" -> 2000 on a W
+                                                       reading)
 
 Unresolved means the model could not name, from the TDs, the property a
 question needs. The question gets a fallback, and only completion_timing's
@@ -49,6 +55,12 @@ may stop the plan (with a question for the user):
     time_to_event        TIME_TO_EVENT_FALLBACK: "at_event" fires the trigger
                          when the event happens (offset dropped); "skip"
                          leaves the goal out
+    predicate_condition  none: an empty answer. The predicate stays without
+                         its value or property, and the planner stops with
+                         the reason (`dependency_context.undetermined`)
+
+`apply_conditions(structure, profile)` writes the predicate_condition answers
+into the predicates, before the planner resolves them again.
 
 An answer naming a property that is not in that id's context is treated as
 unresolved too, and so is one without the shape its question asks for (a
@@ -59,6 +71,9 @@ is no fallback.
 
 from __future__ import annotations
 
+import json
+import re
+from dataclasses import replace
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from ....shared.models.goal_structure import GoalSpec, GoalStructure, PredicateSpec
@@ -73,7 +88,11 @@ _FALLBACKS = {
     "maintenance_profile": lambda: {"mode": "unobserved"},
     "completion_timing": lambda: {},
     "time_to_event": lambda: {"fallback": TIME_TO_EVENT_FALLBACK},
+    "predicate_condition": lambda: {},
 }
+
+# The comparisons a Condition may use (GOAL_PROFILE_PROMPT, shared types).
+COMPARISONS = ("==", "!=", ">", ">=", "<", "<=")
 
 
 class InconsistentStructure(ValueError):
@@ -106,6 +125,20 @@ def _same_device_step(goal, ref_goal) -> bool:
     timing = goal.timing
     return (not (timing and timing.offset_text)
             and bool(goal.artifact_name) and goal.artifact_name == ref_goal.artifact_name)
+
+
+def needs_condition(pred: PredicateSpec) -> bool:
+    """A predicate the structurer could not complete: no value to compare
+    against ("2 kW" with no unit to convert it to), or a device predicate
+    naming no property ("imported from the grid" on a meter of many
+    readings). Profiling names both from the devices' TDs. Neither a filter
+    (its value is read per device) nor a qualitative condition (nothing to
+    compare) is asked about."""
+    if pred.role == "filter" or pred.predicate_specificity == "ambiguous":
+        return False
+    no_property = (pred.predicate_subject == "device_property"
+                   and not (pred.property_name or pred.property_class))
+    return pred.target_value_determined is None or no_property
 
 
 def build_checklist(structure: GoalStructure) -> List[Dict[str, Any]]:
@@ -157,6 +190,10 @@ def build_checklist(structure: GoalStructure) -> List[Dict[str, Any]]:
     # clock: the trigger check compares the two before planning.
     against_start = {pid for pid, _ in triggered_after_timed(structure).values()}
     for pid, pred in predicates.items():
+        # What the predicate reads and compares against, when the structurer
+        # left it open.
+        if needs_condition(pred):
+            add("predicate_condition", pid)
         if pred.role == "trigger" and pred.offset_direction == "before":
             add("time_to_event", pid)
         elif pred.role in ("trigger", "termination") and stated & set(pred.applies_to or []):
@@ -210,6 +247,15 @@ def _malformed(question: str, answer: Any) -> Optional[str]:
         return "the answer is not an object"
     if question == "time_to_event" and not _time_source(answer.get("time_to_event")):
         return "time_to_event is not a TimeSource {ref, reads_as}"
+    if question == "predicate_condition":
+        condition = answer.get("condition")
+        ref = condition.get("ref") if isinstance(condition, dict) else None
+        if not (isinstance(ref, dict) and ref.get("artifact_name") and ref.get("property_name")):
+            return "condition has no ref {artifact_name, property_name}"
+        if condition.get("comparison") not in COMPARISONS:
+            return f"condition comparison {condition.get('comparison')!r} is not one of {COMPARISONS}"
+        if condition.get("target_value_text") in (None, ""):
+            return "condition has no target_value_text"
     if question == "completion_timing":
         if not _time_source(answer.get("target_duration")):
             return "target_duration is not a TimeSource {ref, reads_as}"
@@ -278,6 +324,44 @@ def resolve_profile(checklist: List[Dict[str, Any]], model_output: Dict[str, Any
     return resolved, log
 
 
+def apply_conditions(structure: GoalStructure,
+                     profile: Dict[str, Dict[str, Any]]) -> Tuple[GoalStructure, List[str]]:
+    """(the structure with each answered predicate_condition written into its
+    predicate, the ids of those predicates).
+
+    The comparison and value always come from the answer: a signed reading
+    may turn "exported more than 2 kW" into "< -2000". A device predicate also
+    takes the property; its device fields stay as the structurer left them,
+    so a predicate over several devices still covers all of them. An
+    environment predicate keeps its variable: its readings are found from it.
+    """
+    predicates = dict(structure.predicates)
+    changed: List[str] = []
+    for item in profile.values():
+        # 1. Only answered predicate_condition questions change anything.
+        if item.get("question") != "predicate_condition" or item.get("source") != "model":
+            continue
+        pid = item["target"]
+        pred = predicates.get(pid)
+        condition = (item.get("answer") or {}).get("condition") or {}
+        if pred is None or not condition:
+            continue
+        # 2. The comparison and value, in the property's own unit.
+        fields: Dict[str, Any] = {
+            "comparison": condition["comparison"],
+            "target_value_determined": str(condition["target_value_text"]),
+        }
+        # 3. A device predicate also reads the named property.
+        if pred.predicate_subject == "device_property":
+            ref = condition["ref"]
+            fields.update(property_name=ref.get("property_name"),
+                          property_class=ref.get("property_class") or pred.property_class,
+                          property_field=ref.get("property_field") or pred.property_field)
+        predicates[pid] = replace(pred, **fields)
+        changed.append(pid)
+    return replace(structure, predicates=predicates), changed
+
+
 def fallback_profile(checklist: List[Dict[str, Any]], reason: str
                      ) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
     """Every question on its fallback (the model failed, or its output was unusable)."""
@@ -286,11 +370,63 @@ def fallback_profile(checklist: List[Dict[str, Any]], reason: str
          "reason": reason} for item in checklist]})
 
 
+# --------------------------------------------------------------------------
+# The prompt, cut to the questions asked
+# --------------------------------------------------------------------------
+
+def _split_section(prompt: str, heading: str) -> Tuple[str, str, str]:
+    """`(before, section, after)` around the `## ` section titled `heading`:
+    the section runs from its heading to the next `## ` heading."""
+    start = prompt.index(f"\n{heading}\n")
+    end = prompt.index("\n## ", start + 1)
+    return prompt[:start], prompt[start:end], prompt[end:]
+
+
+def _subsections(section: str) -> Tuple[str, List[str]]:
+    """The section's text before its first `### ` heading, and each `### `
+    subsection (heading and body) in order."""
+    parts = re.split(r"(?=\n### )", section)
+    return parts[0], parts[1:]
+
+
+def _question_of(subsection: str) -> str:
+    """The question type a `### \\`type\\`` subsection is about."""
+    return subsection.split("\n", 2)[1].strip("# `")
+
+
+def _example_questions(example: str) -> set:
+    """Every question type an example's checklist and output use."""
+    return set(re.findall(r'"question": "(\w+)"', example))
+
+
 def render_goal_profile_prompt(goal_structure: str, specific_goal_context: str,
                                checklist: str) -> str:
-    """GOAL_PROFILE_PROMPT with its three inputs filled in, by plain replacement
-    (the prompt quotes JSON, so str.format would need every brace doubled)."""
-    return (GOAL_PROFILE_PROMPT
+    """GOAL_PROFILE_PROMPT cut to the question types the checklist asks, with
+    its three inputs filled in.
+
+    The checklist is built by `build_checklist`, so the ISA already knows
+    which questions it asks: the model gets the instructions of those only,
+    and only the examples whose every question is one of them (none at all,
+    heading included, when no example fits). The inputs go in by plain
+    replacement: the prompt quotes JSON, so str.format would need every brace
+    doubled.
+    """
+    # 1. The question types asked.
+    asked = {item["question"] for item in json.loads(checklist)}
+
+    # 2. "## The questions": only the subsections of the types asked.
+    before, section, after = _split_section(GOAL_PROFILE_PROMPT, "## The questions")
+    intro, questions = _subsections(section)
+    prompt = before + intro + "".join(q for q in questions if _question_of(q) in asked) + after
+
+    # 3. "## Examples": only the examples that use nothing but the types asked.
+    before, section, after = _split_section(prompt, "## Examples")
+    intro, examples = _subsections(section)
+    kept = [e for e in examples if _example_questions(e) <= asked]
+    prompt = before + (intro + "".join(kept) if kept else "") + after
+
+    # 4. The three inputs.
+    return (prompt
             .replace("{goal_structure}", goal_structure)
             .replace("{specific_goal_context}", specific_goal_context)
             .replace("{checklist}", checklist))

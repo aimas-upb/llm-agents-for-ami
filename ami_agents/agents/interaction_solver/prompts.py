@@ -48,11 +48,12 @@ The checklist is built from the structure by fixed rules, described below under 
 **PropertyRef** points at one property affordance in one TD. Every value is copied from the TD; nothing is made up or paraphrased:
 
 ```json
-{"location_class": "homeont:...", "artifact_class": "homeont:...", "artifact_name": "<artifact td:title>",
+{"location_class": "homeont:...", "device_group": null, "artifact_class": "homeont:...", "artifact_name": "<artifact td:title>",
  "property_class": "homeont:...", "property_name": "<property td:title>", "property_field": "NA"}
 ```
 
 - `location_class`: the homeont class of the place the artifact `homeont:isLocatedIn`, not the generic `homeont:BuildingSpace`.
+- `device_group`: the device's `device_group` when it is in a device group; location_class is then null.
 - `artifact_class`: the artifact's homeont class, not generic types such as `hmas:Artifact`, `saref:Actuator` or `td:Thing`.
 - `artifact_name`: the artifact's `td:title`.
 - `property_class`: the property affordance's homeont class, not `td:PropertyAffordance` or the `tdsosa:` affordance kind.
@@ -159,6 +160,24 @@ The `ref` may also be an event instead of a goal — a trigger predicate such as
 
 - The property must count down to (or give the time of) the exact moment the predicate becomes true, not some other moment. Read the homeont class and title of each candidate and check what it measures.
 - If no such property exists (the event is a person's action, or the artifact does not report it), the question is unresolved. Do not estimate.
+
+### `predicate_condition`
+
+**Asked for:** every predicate the structurer left without a value to compare against (`target_value_determined` null), and every device predicate that names no property.
+
+**Means:** the plan checks the predicate by reading one property and comparing it with a value. You name that property, the comparison and the value, from the predicate's `predicate_text` and `target_value_text` and the TDs of its artifacts.
+
+**Answer:**
+
+```json
+{"condition": Condition}
+```
+
+- `ref`: the property whose reading the predicate's words are about: its homeont class says what it measures, and its output schema's description may say more (what a sign means, for example).
+- `target_value_text`: the value in the unit of that property's output (its `unit`, or the unit its description gives), converted from the unit the user used: "2 kW" against a property in W is `"2000"`.
+- `comparison`: as the words say, for that property. When the output's description gives a sign convention, the comparison and value follow it: "more than 2 kW exported" on a reading that is negative for export is `"<"` and `"-2000"`.
+- Words saying that a property's value is present or absent ("there is solar") let you choose a plausible value to compare with. Words that quantify it without saying how much ("loud", "a lot of solar") do not: the question is unresolved. Do not estimate a threshold.
+- If no property of the artifacts reports what the words are about, the question is unresolved.
 
 ## Rules
 

@@ -8,9 +8,13 @@ point of its knowledge graph) is, whether a Home Assistant dashboard is shown,
 which environment variables the agents need, and the requests of the
 predefined sequence.
 
+A profile's values are taken as written: environment variables never
+override them. An environment variable only supplies the default for a key the
+profile leaves out (for example DEMO_VIEWER_JID for `user_jid`).
+
 Flow, for `--profile beia`:
     load_profile("beia")
-      -> reads profiles/beia.yaml, substituting ${VAR:-default} from os.environ
+      -> reads profiles/beia.yaml
       -> reads each tests/BEIA/cases/*.json `query` into sequence.requests
     AgentStack.start(profile)
       -> apply_env(profile): CURRENT_ENVIRONMENT, CLOCK_SOURCE, ... set for the
@@ -25,7 +29,6 @@ from __future__ import annotations
 import glob
 import json
 import os
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -43,7 +46,6 @@ DEFAULT_SEQUENCE_REQUEST_TIMEOUT_S = 300.0
 DEFAULT_DISCOVERY_TIMEOUT_S = 300.0
 DEFAULT_HA_DASHBOARD_PATH = "/home/overview"
 
-_VAR = re.compile(r"\$\{([^}]+)\}")
 
 
 # -- data ---------------------------------------------------------------------
@@ -80,6 +82,9 @@ class Profile:
     discovery_timeout: float = DEFAULT_DISCOVERY_TIMEOUT_S
     sequence: SequenceConfig = field(default_factory=SequenceConfig)
     prerequisites: List[str] = field(default_factory=list)
+    # The viewer's own XMPP account; None: DEMO_VIEWER_JID, else
+    # web_interface@<SPADE_SERVER> (agent_stack.py).
+    user_jid: Optional[str] = None
 
     def to_public_dict(self) -> Dict[str, Any]:
         """What the browser needs to render the page for this profile."""
@@ -94,36 +99,6 @@ class Profile:
             "sequence": list(self.sequence.requests),
             "prerequisites": list(self.prerequisites),
         }
-
-
-# -- substitution ---------------------------------------------------------------
-
-
-def substitute_env(value: Any, env: Optional[Dict[str, str]] = None) -> Any:
-    """`value` with every ${VAR} / ${VAR:-default} replaced from `env`.
-
-    The same syntax as ConfigLoader.load_with_env_vars, but over a parsed value
-    and an explicit environment, so tests need not touch os.environ. An unset
-    ${VAR} without a default is left as written, which makes the gap visible.
-    """
-    env = os.environ if env is None else env
-
-    # 1. Strings: substitute each ${...}.
-    if isinstance(value, str):
-        def replace(match: "re.Match[str]") -> str:
-            expr = match.group(1)
-            if ":-" in expr:
-                name, default = expr.split(":-", 1)
-                return env.get(name) or default
-            return env.get(expr, match.group(0))
-        return _VAR.sub(replace, value)
-
-    # 2. Containers: recurse.
-    if isinstance(value, dict):
-        return {k: substitute_env(v, env) for k, v in value.items()}
-    if isinstance(value, list):
-        return [substitute_env(v, env) for v in value]
-    return value
 
 
 # -- loading ---------------------------------------------------------------------
@@ -150,7 +125,6 @@ def requests_from_cases(pattern: str, root: Path = PROJECT_ROOT) -> List[str]:
 
 
 def load_profile(profile_id: str, profiles_dir: Path = PROFILES_DIR,
-                 env: Optional[Dict[str, str]] = None,
                  root: Path = PROJECT_ROOT) -> Profile:
     """The profile `profile_id`, read from `<profiles_dir>/<profile_id>.yaml`.
 
@@ -158,14 +132,14 @@ def load_profile(profile_id: str, profiles_dir: Path = PROFILES_DIR,
     missing a required key (`name`, `environment`, `platform_root`) or naming
     no requests source for its sequence.
     """
-    # 1. Read and substitute.
+    # 1. Read, values as written.
     path = profiles_dir / f"{profile_id}.yaml"
     if not path.is_file():
         raise FileNotFoundError(
             f"No profile '{profile_id}' (expected {path}); "
             f"available: {', '.join(list_profiles(profiles_dir)) or 'none'}")
     with open(path, encoding="utf-8") as handle:
-        raw = substitute_env(yaml.safe_load(handle) or {}, env)
+        raw = yaml.safe_load(handle) or {}
 
     # 2. Required keys.
     missing = [k for k in ("name", "environment", "platform_root") if not raw.get(k)]
@@ -210,6 +184,7 @@ def load_profile(profile_id: str, profiles_dir: Path = PROFILES_DIR,
         discovery_timeout=float(raw.get("discovery_timeout", DEFAULT_DISCOVERY_TIMEOUT_S)),
         sequence=sequence,
         prerequisites=[str(p) for p in raw.get("prerequisites") or []],
+        user_jid=str(raw["user_jid"]) if raw.get("user_jid") else None,
     )
 
 

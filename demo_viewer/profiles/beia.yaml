@@ -1,6 +1,7 @@
 # Demo viewer profile: the BEIA living lab (garage, SolarEdge, inverters, ...),
 # played by the BEIA simulator through Home Assistant and HASP.
-# Loaded by demo_viewer/profiles.py; ${VAR:-default} reads the environment.
+# Loaded by demo_viewer/profiles.py. Values are taken as written: environment
+# variables never override them.
 # Setup and operation: tests/BEIA/docs/demo-viewer.md.
 
 name: "BEIA living lab"
@@ -10,18 +11,22 @@ environment: "lab308"
 
 # The HASP entry point of the environment's knowledge graph. The agents
 # discover the home from here; the viewer's KG buttons open it.
-platform_root: "${YGGDRASIL_URL:-http://localhost:8080/}"
+platform_root: "http://localhost:8080/"
 
 # The Home Assistant dashboard shown next to the chat (proxied by the viewer).
 home_assistant:
-  url: "${HA_BASE_URL:-http://localhost:8123}"
+  url: "http://localhost:8123"
   dashboard_path: "/home/overview"
 
 # Set for the agents while they run, and put back when they stop.
 # Plans read the time from the simulator's clock, served by HASP.
 env_vars:
   CLOCK_SOURCE: "http"
-  CLOCK_URL: "${HASP_URL:-http://localhost:8080}/_clock"
+  CLOCK_URL: "http://localhost:8080/_clock"
+
+# The viewer's own XMPP account (it must exist; this is the BEIA benchmark's).
+# Its password: DEMO_VIEWER_PASSWORD, else SPADE_PASSWORD, from .env.
+user_jid: "orchestrator@localhost"
 
 live_chat:
   # Seconds a proposed plan waits for the user's yes / no before it is

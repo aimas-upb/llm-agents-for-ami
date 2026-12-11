@@ -7,8 +7,12 @@ either a device property or an environment variable -- and, for a device the
 request calls by name, which of the home's devices has that name
 (`utils/device_names.py`).
 
-    1. the home's devices, from EnvExplorer (the goal context, unscoped by
-       flags): what a name in the request is matched against
+    1. the home's devices, from EnvExplorer (the goal context with what each
+       device reports and no actions: a state question reads, so the devices
+       that only report, sensors, must be there; and each room's environment,
+       with the device readings that observe each of its variables, so a
+       sensor's reading of its room reads as the room's): what a name in the
+       request is matched against
     2. one LLM call -> the classes, `device_reference` and `artifact_name`
 
 One behaviour per intent, per CLAUDE.md 3.2: structuring one intent is
@@ -54,10 +58,17 @@ class EnvStateStructuringBehaviour(OneShotBehaviour):
             f"[LLM CALL] Structuring ENV_STATE_REQUEST: {self.intent_text[:80]!r}"
         ))
         # 1. The home's devices, so a device called by name can be found --
-        #    or found missing. Without them the request is still parsed; the
-        #    name slots are then cleared (`device_slots`).
+        #    or found missing. Their properties, not their actions: a sensor
+        #    has no action, and would be missing from a view of what can be
+        #    done. And each room's environment, whose variables name the
+        #    readings that observe them ("observed by: flood_sensor_1.
+        #    temperature"). Without them the request is still parsed; the name
+        #    slots are then cleared (`device_slots`).
         devices = await pipeline.fetch_goal_context(self.agent, self.logger,
-                                                    self.intent_text)
+                                                    self.intent_text,
+                                                    with_properties=True,
+                                                    with_environment=True,
+                                                    with_actions=False)
         self._devices_known = bool(devices)
         # 2. The prompt, and the one call.
         prompt = ENV_STATE_REQUEST_PARSER_PROMPT.format(

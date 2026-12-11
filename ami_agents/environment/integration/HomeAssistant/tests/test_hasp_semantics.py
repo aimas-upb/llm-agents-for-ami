@@ -7,7 +7,7 @@ import pytest
 from hasp_semantics import Entity, light_supports, load_semantics, snake_case
 
 LAB308E = Path(__file__).resolve().parents[1] / "lab308e.yaml"
-HOMELAB = Path(__file__).resolve().parents[1] / "homelab.yaml"
+HOMELAB = Path(__file__).resolve().parents[1] / "beia.yaml"
 
 
 @pytest.fixture(scope="module")

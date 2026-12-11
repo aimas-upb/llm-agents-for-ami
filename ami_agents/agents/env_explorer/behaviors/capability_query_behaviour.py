@@ -71,6 +71,7 @@ def resolve_capability_payload(agent, payload: Dict[str, Any]) -> CapabilityReso
     """Resolve one class payload against the discovered environment."""
     agent.logger.info(demo(
         f"Resolving capability: location={payload.get('location_class')} "
+        f"group={payload.get('device_group')} "
         f"device={payload.get('device_class')} "
         f"property={payload.get('device_property')} "
         f"env_var={payload.get('environment_variable')} "
@@ -90,6 +91,7 @@ def resolve_capability_payload(agent, payload: Dict[str, Any]) -> CapabilityReso
             environment_variable=payload.get("environment_variable"),
             command=payload.get("command"),
             artifact_name=payload.get("artifact_name"),
+            device_group=payload.get("device_group"),
         )
     except Exception as exc:
         agent.logger.error("Capability resolution failed: %s", exc, exc_info=True)

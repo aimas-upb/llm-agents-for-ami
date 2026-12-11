@@ -211,6 +211,10 @@ class PlanRecord:
     finished_at: Optional[datetime] = None
     last_status: Optional[str] = None
     error: Optional[str] = None
+    # The last tick in which the plan acted: one of its actions completed, or
+    # it raised an alert. For a plan that keeps watching, this is when it
+    # last triggered.
+    last_acted_at: Optional[datetime] = None
 
     @property
     def request_id(self) -> Optional[str]:
@@ -246,6 +250,8 @@ class PlanRecord:
             "started_at": self.started_at.isoformat() if self.started_at else None,
             "finished_at": self.finished_at.isoformat() if self.finished_at else None,
             "error": self.error,
+            "last_acted_at": (self.last_acted_at.isoformat()
+                              if self.last_acted_at else None),
         }
 
 
@@ -297,6 +303,17 @@ class PlanRegistry:
         record.plan.timestamp_last_executed = datetime.now()
         record.ticks = 0
         return record.plan.execution_count
+
+    def note_acted(self, plan_id: str) -> None:
+        """Stamp the tick in which a plan acted (an action done, an alert raised).
+
+        Returns nothing. Exists because a plan that keeps watching re-arms
+        without finishing, so neither `finished_at` nor the round counter says
+        when it last did something; this does.
+        """
+        record = self._records.get(plan_id)
+        if record is not None:
+            record.last_acted_at = datetime.now()
 
     def finish(self, plan_id: str, status: PlanStatus,
                error: Optional[str] = None) -> Optional[PlanRecord]:

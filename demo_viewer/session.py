@@ -11,11 +11,14 @@ reloaded) sees the session so far:
     {"type": "chat",   "role", "text", ...}   a chat line
     {"type": "reset"}                         a new run: clear chat and log
 
-Two sources feed it, both from the agents' event loop:
-- the UA's request events (RequestRegistry listener) -> web-log entries, and
-  the end of a request for the sequence and the live conversation;
+Three sources feed it, all from the agents' event loop:
+- the UA's request events (RequestRegistry listener) -> web-log entries, the
+  proposals of the Plans view (plans.py), and the end of a request for the
+  sequence and the live conversation;
 - the UA's replies to the web user -> chat lines, and what the live
-  conversation waits for.
+  conversation waits for;
+- the alerts running plans raise (the UA's alert handler) -> a chat line, a
+  web-log entry and a debug-log line each.
 
 Modes: "live" (default) routes the user's typed lines (conversation.py);
 "sequence" runs the profile's requests (sequence.py) with typing disabled.
@@ -32,6 +35,7 @@ from .agent_stack import AgentStack
 from .conversation import ANSWER_CLARIFICATION, ANSWER_PLAN, Conversation
 from .debug_log import DebugLog
 from .panel_log import PanelLog, entry
+from .plans import PlanBook, plans_view
 from .profiles import Profile, list_profiles, load_profile
 from .sequence import AUTO_ACCEPT_TEXT, SequenceRunner
 from .web_user_agent import UAReply
@@ -51,6 +55,10 @@ class ViewerSession:
         self.stack: Optional[AgentStack] = None
         self.debug_log = DebugLog()
         self.panel = PanelLog()
+        # The Plans view's sources: the proposals seen this run, and the UA's
+        # plan registry, kept after Stop so the last run stays viewable.
+        self.plan_book = PlanBook()
+        self._plan_registry: Optional[Any] = None
 
         self.phase = "stopped"         # stopped | starting | ready | stopping | error
         self.message = "Agents stopped"
@@ -141,6 +149,8 @@ class ViewerSession:
         self._history.clear()
         self.publish({"type": "reset"}, keep=False)
         self.panel = PanelLog()
+        self.plan_book.clear()
+        self._plan_registry = None
         self.live_thread = f"live-{uuid.uuid4().hex[:8]}"
         self.conversation = Conversation(self.live_thread)
 
@@ -149,21 +159,27 @@ class ViewerSession:
         self.debug_log.write(f"Starting agents for profile {self.profile.id}")
         self.stack = AgentStack(self.profile, on_reply=self.on_reply,
                                 on_request_event=self.on_request_event,
-                                progress=self._progress)
+                                progress=self._progress, on_alert=self.on_alert)
         self.publish_status("starting", f"Starting agents (debug log: {path})")
         self._start_task = asyncio.create_task(self._start(clear_signifiers))
 
     async def _start(self, clear_signifiers: bool) -> None:
         """The start itself; on failure the agents are stopped again."""
         try:
+            # 1. The agents; the UA's plan registry is kept for the Plans view.
             await self.stack.start(confirmation_timeout=self._confirmation_timeout(),
                                    clear_signifiers=clear_signifiers)
+            if self.stack.assistant is not None:
+                self._plan_registry = self.stack.assistant.plans
+
+            # 2. The page learns the agents are ready.
             self.debug_log.attach_all()
             self.publish_status("ready", f"Ready — {self.profile.name}")
             self.system_entry(f"Agents ready for {self.profile.name}")
             if self.mode == LIVE:
                 self.chat("system", "Connected. Type a request for the environment.")
         except Exception as exc:  # noqa: BLE001 - reported on the page
+            # 3. A failed start is undone and reported.
             log.exception("Starting the agents failed")
             await self.stack.stop()
             self.stack = None
@@ -325,13 +341,40 @@ class ViewerSession:
             self.chat("user", f"{AUTO_ACCEPT_TEXT} (accepted automatically)",
                       thread=reply.thread)
 
+    def on_alert(self, plan_id: str, conversation_id: Optional[str], text: str) -> None:
+        """An alert a running plan raised: in the debug log, the web log and
+        the chat of the plan's conversation.
+
+        Called from the UA's AlertBehaviour, so it only writes and queues.
+        """
+        # 1. The debug log: the agents' own alert line goes to stderr only.
+        self.debug_log.write(f"ALERT plan={plan_id} {text}")
+        # 2. The web log: a line of its own, flagged as an alert.
+        self.publish({"type": "panel",
+                      "entry": entry("alert", None, f"ALERT: {text}", lines=[f"plan {plan_id}"])})
+        # 3. The chat: from the assistant, on the conversation that made the plan.
+        self.chat("assistant", text, ua_event="alert", thread=conversation_id)
+
+    def plans(self) -> Dict[str, Any]:
+        """The Plans view of the current (or last) agent run (plans.py).
+
+        Returns the grouped plans: the UA's registered plans, from the
+        registry kept at start, and the proposals the user rejected.
+        """
+        records = list(self._plan_registry) if self._plan_registry is not None else []
+        return plans_view(self.plan_book, records)
+
     def on_request_event(self, request_id: str, kind: str, data: Dict[str, Any]) -> None:
-        """A RequestRegistry event: web-log entries, and request ends.
+        """A RequestRegistry event: web-log entries, proposals, request ends.
 
         Called synchronously inside the UA's behaviours, so it only queues.
         """
+        # 1. The web log, and the Plans view's record of proposals.
         for item in self.panel.handle(request_id, kind, data):
             self.publish({"type": "panel", "entry": item})
+        self.plan_book.on_request_event(request_id, kind, data)
+
+        # 2. A request's end: the live conversation and the sequence move on.
         if kind == "request_closed":
             self.conversation.on_request_closed(request_id)
             self.publish_status()

@@ -1,6 +1,7 @@
 /*
- * Demo viewer styles: the main page (index.html) and the KG explorer (kg.html).
- * Sections: base, header, layout, chat, web log, KG explorer.
+ * Demo viewer styles: the main page (index.html), the KG explorer (kg.html)
+ * and the Plans view (plans.html).
+ * Sections: base, header, layout, chat, web log, KG explorer, Plans view.
  */
 
 /* -- base ------------------------------------------------------------------ */
@@ -80,6 +81,8 @@ footer code { color: var(--muted); }
 .msg.assistant.no_plan, .msg.assistant.error { border-left-color: var(--bad); background: #3b1414; }
 .msg.assistant.execution_notice { border-left-color: #a78bfa; background: #2e1065; }
 .msg.assistant.plan_proposal { border-left-color: #22d3ee; background: #083344; }
+/* A plan's alert: red, bold, so it stands out from the conversation. */
+.msg.assistant.alert { border-left-color: #ef4444; background: #7f1d1d; font-weight: 600; }
 .msg.system { align-self: center; background: transparent; color: var(--muted);
   font-style: italic; font-size: .78rem; border: none; text-align: center; }
 .msg .actions { margin-top: .45rem; display: flex; gap: .4rem; }
@@ -113,6 +116,7 @@ footer code { color: var(--muted); }
 .entry.plan_tree { margin-left: .8rem; }
 .entry.outcome { border-left-color: var(--bad); color: #fecaca; }
 .entry.outcome.ok { border-left-color: var(--good); color: #bbf7d0; }
+.entry.alert { border-left-color: #ef4444; background: #450a0a; color: #fecaca; }
 .entry.system { border-left-color: transparent; background: transparent; color: #64748b; font-style: italic; }
 
 /* -- KG explorer ---------------------------------------------------------------------- */
@@ -130,4 +134,35 @@ footer code { color: var(--muted); }
 .kg .lit { color: #fde68a; }
 .kg .dt { color: #64748b; font-size: .7rem; }
 .kg .bnode { margin-left: .6rem; border-left: 2px solid var(--line); padding-left: .5rem; }
+/* Nested nodes side by side in one cell (for example an artifact's property
+   affordances): a bold line between each and the next, so where one ends and
+   the next begins is plain. */
+.kg .bnode + .bnode { border-top: 3px solid #94a3b8; margin-top: .5rem; padding-top: .35rem; }
 .kg #kg-error { color: var(--bad); }
+
+/* -- Plans view ---------------------------------------------------------------------- */
+.plans main { flex-direction: column; overflow-y: auto; padding: 1rem; gap: 1.2rem; display: flex; }
+.plans h2 { font-size: 1rem; margin-bottom: .4rem; }
+.plans h3 { font-size: .85rem; color: var(--muted); margin: .7rem 0 .3rem; }
+.plans .count { color: #64748b; font-weight: normal; }
+.plans .plan-list { display: flex; flex-direction: column; gap: .4rem; }
+.plans .card { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--line);
+  border-radius: 8px; padding: .5rem .8rem; font-size: .82rem; }
+.plans .card.running, .plans .card.created, .plans .card.paused { border-left-color: var(--accent); }
+.plans .card.completed { border-left-color: var(--good); }
+.plans .card.failed, .plans .card.cancelled { border-left-color: var(--bad); }
+.plans .card.rejected { border-left-color: var(--warn); }
+.plans .head { display: flex; justify-content: space-between; gap: .6rem; }
+.plans .goal { font-weight: 600; }
+.plans .badge { font-size: .7rem; padding: 0 .4rem; border-radius: 4px; background: #334155; white-space: nowrap; }
+.plans .badge.completed { background: #14532d; }
+.plans .badge.failed, .plans .badge.cancelled { background: #7f1d1d; }
+.plans .badge.rejected { background: #78350f; }
+.plans .badge.running, .plans .badge.paused, .plans .badge.created { background: #1e3a8a; }
+.plans .meta, .plans .dt { color: var(--muted); font-size: .72rem; margin-top: .15rem; }
+.plans .error { color: var(--bad); font-size: .75rem; margin-top: .15rem; }
+.plans details { margin-top: .3rem; }
+.plans summary { cursor: pointer; color: #93c5fd; font-size: .75rem; }
+.plans .summary { white-space: pre-wrap; margin: .3rem 0; color: #cbd5e1; }
+.plans pre { white-space: pre-wrap; color: #cbd5e1; font-size: .7rem; margin-top: .2rem; }
+.plans #plans-error { color: var(--bad); }

@@ -113,15 +113,17 @@ In Home Assistant: Settings → Devices & Services → Virtual Components → **
 ```bash
 conda run -n ami-agents pip install -r ami_agents/environment/integration/HomeAssistant/requirements.txt
 
-export HA_URL="ws://localhost:8123/api/websocket"
-export HA_TOKEN="<your-long-lived-access-token>"   # HA Profile → Security → Create Token
-export AREAS="lab308e"                             # the area_id(s) to expose
-export BASE_WS_URI="http://localhost:8080"
-export SEMANTIC_CONFIG="lab308e.yaml"              # the home's semantic typing
+HASP reads Home Assistant's token from `HA_TOKEN` in the repository's `.env`
+(HA Profile → Security → Create Token). The home it serves is a profile: the
+`hasp:` block of `lab308e.yaml` gives its areas and semantic typing.
 
-cd ami_agents/environment/integration/HomeAssistant
-conda run -n ami-agents uvicorn hasp:app --port 8080 --log-level debug
+```bash
+conda run --no-capture-output -n ami-agents \
+    python ami_agents/environment/integration/HomeAssistant/hasp.py --profile lab308e --log-level debug
 ```
+
+The profile's values override `AREAS`, `SEMANTIC_CONFIG` and the other HASP
+variables in the shell or `.env`; see the HASP README for every key.
 
 The agents then use `YGGDRASIL_URL=http://localhost:8080/`.
 

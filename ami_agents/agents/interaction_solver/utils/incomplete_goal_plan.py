@@ -36,7 +36,7 @@ from ....shared.models.goal_structure import GoalSpec, GoalStructure
 from ....shared.utils.incomplete_goals import ISA_CASES, NO_CLASS, incomplete_case
 from ....shared.utils.namespaces import TD
 from .explicit_goal_plan import find_actions
-from .specific_capability_context import device_class, device_location
+from .specific_capability_context import device_class, device_group, device_location
 
 # Marks plan entries produced here.
 SOURCE = "incomplete"
@@ -72,7 +72,9 @@ class Candidate:
 
     title: str
     artifact_class: Optional[str]
+    # Its place: a room class or a group name, whichever its workspace has.
     location_class: Optional[str]
+    device_group: Optional[str]
     affordance_name: Optional[str]
 
 
@@ -87,6 +89,7 @@ def candidates(graph: Graph, goal: GoalSpec) -> List[Candidate]:
             title=row["artifact_title"],
             artifact_class=device_class(graph, row["artifact"]),
             location_class=device_location(graph, row["artifact"]),
+            device_group=device_group(graph, row["artifact"]),
             affordance_name=str(name) if name is not None else None))
     return sorted(out.values(), key=lambda c: (c.title, c.affordance_name or ""))
 
@@ -137,16 +140,21 @@ def _describe(goal: GoalSpec) -> str:
     return ((goal.artifact_class or "device")
             + (f" titled {goal.artifact_name!r}" if goal.artifact_name else "")
             + (f" in a {goal.location_class}" if goal.location_class else "")
+            + (f" in the {goal.device_group!r} group" if goal.device_group else "")
             + (f" with an action {goal.affordance_name!r}" if goal.affordance_name else "")
             + (f" performing {goal.affordance_class}" if goal.affordance_class else ""))
 
 
 def as_explicit(goal: GoalSpec, candidate: Candidate) -> GoalSpec:
     """The goal, made explicit for one chosen device."""
+    # The place: the goal's own if it named one, else the device's -- a room
+    # class or a group name, never both (`workspace_scope`).
+    named = bool(goal.location_class or goal.device_group)
     return replace(goal, goal_specificity="explicit", quantifier=None,
                    artifact_name=candidate.title,
                    artifact_class=goal.artifact_class or candidate.artifact_class,
-                   location_class=goal.location_class or candidate.location_class,
+                   location_class=goal.location_class if named else candidate.location_class,
+                   device_group=goal.device_group if named else candidate.device_group,
                    affordance_name=goal.affordance_name or candidate.affordance_name)
 
 

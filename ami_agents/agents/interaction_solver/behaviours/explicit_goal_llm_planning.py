@@ -84,6 +84,7 @@ class ExplicitGoalLLMPlanningBehaviour(OneShotBehaviour):
                        f"class and room." if goal.artifact_name else
                        f"No {goal.artifact_class or 'device'}"
                        + (f" in a {goal.location_class}" if goal.location_class else "")
+                       + (f" in the {goal.device_group!r} group" if goal.device_group else "")
                        + ".")
             return {"tree": None, "impossible": True, "source": SOURCE,
                     "explanation": missing}

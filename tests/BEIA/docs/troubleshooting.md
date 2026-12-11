@@ -10,5 +10,5 @@
 | `static=fail`, with `missing: [...]` | the plan lacks those facts | print the plan from the results file ([README, Results](../README.md#results)) and compare it with the case in [test-cases.md](test-cases.md) |
 | `behaviour=skipped (static failed)` | in a full run, a plan that fails the static check is not run | fix the static failure, or pass `--behaviour-anyway` |
 | devices or their states missing in HASP | the simulator is not running, so its devices are unavailable in Home Assistant | start the simulator and check `sensor.sim_time` changes |
-| the wrong home is served (lab areas instead of the BEIA ones) | `prepare-adapter-env.sh` sets another home's `AREAS` and `SEMANTIC_CONFIG` | export the BEIA values after sourcing it ([README, Running](../README.md#the-terminals-settings)) |
+| the wrong home is served (lab areas instead of the BEIA ones) | HASP was started without the `beia` profile | restart it with `python hasp.py --profile beia`, or let the runner start it with `--manage-hasp` ([README, HASP's settings](../README.md#hasps-settings)) |
 | an unexpected model in the log's `LLM …` lines | `OPENAI_MODEL` or `OPENAI_REASONING_EFFORT` is set and overrides every task | unset them to use `agents.yaml`'s models |

@@ -54,6 +54,7 @@ from ami_agents.agents.env_explorer.behaviors.environment_capabilities_behaviour
 from ami_agents.agents.env_explorer.utils.actuation_context import (
     DEFAULT_MAX_ACTION_AFFORDANCES,
     DEFAULT_MAX_ARTIFACTS,
+    DEFAULT_MAX_PROPERTY_AFFORDANCES,
 )
 from ami_agents.agents.user_assistant import pipeline
 from ami_agents.agents.user_assistant.behaviours.goal_structuring import (
@@ -107,6 +108,8 @@ def explorer_stub(home: Dict[str, Any], config: Dict[str, Any], logger) -> Simpl
         actuation_max_artifacts=int(actuation.get("max_artifacts", DEFAULT_MAX_ARTIFACTS)),
         actuation_max_actions=int(actuation.get("max_action_affordances",
                                                      DEFAULT_MAX_ACTION_AFFORDANCES)),
+        actuation_max_properties=int(actuation.get("max_property_affordances",
+                                                   DEFAULT_MAX_PROPERTY_AFFORDANCES)),
     )
 
 

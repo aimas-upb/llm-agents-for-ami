@@ -6,8 +6,8 @@ run uses it:
     configure_logging, install_llm_counter   one log format; every LLM call counted
     discover_cases                           the case files to run
     AgentStack.start                         HASP up (started by the harness with
-                                             --manage-hasp, else expected on port
-                                             8080), then the EnvExplorer, the
+                                             --manage-hasp, on its `beia` profile,
+                                             else expected on port 8080), then the EnvExplorer, the
                                              InteractionSolver and the UserAssistant,
                                              each with its own agents.yaml section;
                                              discovery; the headless user
@@ -16,7 +16,7 @@ run uses it:
     AgentStack.request_step                  one HTTP step of a case (a HASP action)
     AgentStack.stop                          everything down again
 
-The BEIA home is the default: the five homelab areas, `homelab.yaml`, and the
+The BEIA home is the default: the five BEIA areas, `beia.yaml`, and the
 simulator's clock entity (`sensor.sim_time`). Each can be overridden by setting
 the variable before the run. Settings come from `ami_agents/config/agents.yaml`
 and `environment.yaml`, and `.env` at the repo root, like `main.py`;
@@ -48,11 +48,12 @@ HA_DIR = PROJECT_ROOT / "ami_agents" / "environment" / "integration" / "HomeAssi
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-# -- the BEIA home, unless the environment says otherwise -----------------------------
+# -- the BEIA home -------------------------------------------------------------------
 
-os.environ.setdefault("AREAS", "peroni_22,garaj,telemetrie,invertoare,solaredge")
-os.environ.setdefault("SEMANTIC_CONFIG", str(HA_DIR / "homelab.yaml"))
-os.environ.setdefault("CLOCK_ENTITY", "sensor.sim_time")
+# HASP's profile for this home (beia.yaml beside hasp.py): its areas, clock and
+# semantics. A profile always overrides the environment, so nothing a terminal
+# exports can serve another home.
+HASP_PROFILE = "beia"
 # The headless user's XMPP account; it must exist on the server (Prosody may
 # refuse in-band registration of a new one).
 os.environ.setdefault("E2E_RUNNER_JID", f"orchestrator@{os.getenv('SPADE_SERVER', 'localhost')}")
@@ -448,13 +449,14 @@ class AgentStack:
     # -- HASP -------------------------------------------------------------------------------------
 
     def _hasp_service(self) -> ManagedService:
-        """HASP as a child process, on the port of the agents' HMAS URL."""
+        """HASP as a child process on the BEIA profile, on the port of the
+        agents' HMAS URL. HASP configures itself from HASP_PROFILE at startup;
+        its token comes from the repository's .env."""
         port = urlparse(self.hasp_url).port or 80
         env = os.environ.copy()
         env["PYTHONPATH"] = os.pathsep.join(
             p for p in (str(PROJECT_ROOT), str(HA_DIR), env.get("PYTHONPATH", "")) if p)
-        env["PORT"] = str(port)
-        env.setdefault("BASE_WS_URI", self.hasp_url + "/")
+        env["HASP_PROFILE"] = HASP_PROFILE
         return ManagedService(
             name="hasp", cwd=HA_DIR, logger=self.logger, env=env,
             argv=[sys.executable, "-m", "uvicorn", "hasp:app",

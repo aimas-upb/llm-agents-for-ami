@@ -62,12 +62,15 @@ env_explorer:
     shacl_validation_enabled: "${SHACL_VALIDATION_ENABLED:-true}"
     enable_shacl_cache: "${SHACL_CACHE_ENABLED:-false}"
 
-  # Actuation-only context for the UA goal parser: below either threshold the
-  # whole environment is sent; above both, it is scoped to the rooms or device
-  # families the goal names.
+  # The goal context for the UA's parsers: the whole environment is sent only
+  # when both its counts are within their limits -- artifacts and action
+  # affordances for a goal, artifacts and property affordances for a state
+  # question; otherwise it is scoped to the rooms or device families the
+  # request names.
   actuation_context:
     max_artifacts: "${ACTUATION_CTX_MAX_ARTIFACTS:-15}"
     max_action_affordances: "${ACTUATION_CTX_MAX_ACTIONS:-50}"
+    max_property_affordances: "${ACTUATION_CTX_MAX_PROPERTIES:-75}"
 
   timeouts:
     message_reception: "${ENV_MESSAGE_TIMEOUT:-5.0}"

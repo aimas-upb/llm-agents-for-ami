@@ -27,6 +27,7 @@ from ....shared.models.messages import (
     META_PLAN_ID,
     META_REQUEST_ID,
     MessageType,
+    new_plan_id,
 )
 from ....shared.models.plan import (
     BehaviorTreePlan,
@@ -79,6 +80,12 @@ class PlanManagementBehaviour(CyclicBehaviour):
     # -- accepting a confirmed plan --------------------------------------
 
     async def _accept(self, msg) -> None:
+        """Register and start every plan in an approved plan envelope.
+
+        Returns nothing. One executor is started per plan, its behaviour
+        chosen by the plan's lifecycle (achievement, maintenance, dependency).
+        """
+        # 1. Read the envelope; an unreadable one is logged and dropped.
         try:
             envelope = json.loads(msg.body or "{}")
         except json.JSONDecodeError as exc:
@@ -95,6 +102,10 @@ class PlanManagementBehaviour(CyclicBehaviour):
                 self._split(envelope.get("plan_id"), plan_obj)):
             if not tree_spec:
                 continue
+            # 2. Register the plan, so it can be queried, cancelled and shown.
+            #    `long_running` (a tree that repeats without end) is kept,
+            #    because a dependency plan only watches indefinitely when it
+            #    is set, and a viewer lists those plans as maintenance.
             plan = Plan(
                 plan_id=plan_id,
                 plan_type=self._classify_type(plan_obj, intent, entry),
@@ -109,11 +120,12 @@ class PlanManagementBehaviour(CyclicBehaviour):
                         k: v for k, v in plan_obj.items() if k != "tree"}}),
                 request_id=request_id,
                 plan_hash=plan_hash,
+                metadata={"long_running": bool(entry.get("long_running"))},
             )
             self.agent.plans.register(plan)
             self.agent.requests.note_plan(request_id, plan_id)
 
-            # The lifecycle decides the behaviour: a plan that finishes and a
+            # 3. The lifecycle decides the behaviour: a plan that finishes and a
             # plan that keeps watching are not the same thing wearing a flag.
             options: Dict[str, Any] = {}
             tick_period = self.agent.bt_min_tick_yield
@@ -132,6 +144,8 @@ class PlanManagementBehaviour(CyclicBehaviour):
             else:
                 executor_class = AchievementPlanBehaviour
 
+            # 4. Start the executor, addressed by plan id for later control
+            #    messages (pause, cancel, status).
             executor = executor_class(
                 plan_id=plan_id,
                 tree_spec=tree_spec,
@@ -168,8 +182,8 @@ class PlanManagementBehaviour(CyclicBehaviour):
         exactly one intent -- and its entry says how it was planned (source,
         llm, goal_context), which is what memory recording needs.
         """
-        from ....shared.models.messages import new_plan_id
-
+        # 1. A multi-plan envelope: one entry per intent, the first keeps the
+        #    envelope's own plan id.
         plans = plan_obj.get("plans")
         if isinstance(plans, list) and plans:
             out = []
@@ -180,7 +194,7 @@ class PlanManagementBehaviour(CyclicBehaviour):
                 out.append((plan_id, plan.get("tree"), plan.get("intent"), plan))
             return out
 
-        # Single-plan envelopes list their intents instead.
+        # 2. Single-plan envelopes list their intents instead.
         intents = plan_obj.get("intents") or []
         intent = intents[0] if intents else None
         return [(base_id or new_plan_id(), plan_obj.get("tree"), intent, plan_obj)]

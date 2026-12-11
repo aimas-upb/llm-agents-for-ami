@@ -37,7 +37,13 @@ pip install -r requirements.txt
 ```
 
 ## 5) Configure environment
-Create `prepare-adapter-env.sh` (or export in your shell) with:
+The simplest is a profile: a home config file beside hasp.py with a `hasp:`
+block (`beia.yaml` for the BEIA lab, `lab308e.yaml` for lab 308e), chosen
+with `--profile`. Its values override the variables below, which then only
+supply defaults; Home Assistant's token is read from the repository's `.env`.
+See `hasp_settings.py` for every key.
+
+Without a profile, create `prepare-adapter-env.sh` (or export in your shell) with:
 
 ```
 export HA_URL="ws://localhost:8123/api/websocket"
@@ -53,10 +59,18 @@ deployment (see "Room variables" below). The former `TD_SOSA_ENV_VAR_OVERRIDES`,
 `TD_SOSA_PROPERTY_RANGES` and `TD_SOSA_SETTLING_TIMES` are no longer read.
 
 ## 6) Start HASP
+With a profile (it also sets the port):
+```
+python hasp.py --profile beia --log-level debug
+```
+
+Without one:
 ```
 source prepare-adapter-env.sh
 uvicorn hasp:app --reload --port 8080 --log-level debug
 ```
+
+HASP prints the settings it resolved on startup.
 
 ### The home's clock: `GET /_clock`
 With `CLOCK_ENTITY` set to an HA timestamp entity (the BEIA virtual lab's
@@ -213,7 +227,7 @@ Defaults live in `semantic_mappings.yaml`. A home overrides them in the
 `semantic:` block of its config, read from `SEMANTIC_CONFIG`: `location_class`,
 `areas`, `environments`, `ranges`, and per device `device_class`, `properties`,
 `commands`, `zone`, `environment` and `effects` (see `lab308e.yaml`, one
-room, and `homelab.yaml`, several areas). Anything unmapped stays untyped and is
+room, and `beia.yaml`, several areas). Anything unmapped stays untyped and is
 logged once. No `ex:` types are emitted.
 
 - **Per area** (`areas:`, keyed by HA area_id): `location_class` says which
@@ -243,6 +257,14 @@ logged once. No `ex:` types are emitted.
   (`max_temperature`, `send_command_set_value`). That types one entity. A
   signal or service key (`state`, `set_value`) types that signal of every
   entity of the device.
+- **What a value means.** A `properties:` entry may be a dict instead of a
+  class: `{class: "homeont:GridPower", description: "positive: exported to
+  the grid; negative: imported from it"}`. The description is added to the
+  reading's schema, after its unit, so a condition on the value ("more than
+  2 kW exported") can be written with the right sign.
+- **Units.** A reading whose HA unit is in the `units:` table of
+  `semantic_mappings.yaml` (W, kW, kWh, A, V, °C, …) carries it as
+  `qudt:unit`, so a value stated in another unit can be converted.
 
 ### Room variables
 The same model SimuHome's TD builder serves, built from the HA deployment:
